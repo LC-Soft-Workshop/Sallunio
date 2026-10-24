@@ -5,6 +5,7 @@ import 'parcours.dart';
 
 part 'mixed_furniture.dart';
 part 'organizer_features.dart';
+part 'oblique_tables.dart';
 
 bool isPlanAnnotation(Json item) =>
     ['info', 'text', 'image', 'arrow'].contains(item['kind']);
@@ -148,6 +149,10 @@ Json comfortTable(Json p, Json t) {
 
 double tablePassageGap(Json p, Json a, Json b, PlanGeometry geo) {
   final base = eventTableGap(p);
+  // Rotated seating footprints are checked separately by the oblique layout.
+  if (obliqueAngle(a) || obliqueAngle(b) || p['arrangementMode'] == 'Oblique') {
+    return obliquePairGap(p, a, b);
+  }
   if (p['comfort'] == null || p['arrangementMode'] == 'Parcours') return base;
   final ea = geo.bounds(a), eb = geo.bounds(b);
   double horizontal = number(a['x']) < number(b['x'])
@@ -339,6 +344,14 @@ void prunePlacePreferences(Json p) {
     if (p['arrangementMode'] == 'Scène') p['arrangementMode'] = 'Standard';
   }
 
+  if (p['obliqueSettings'] is Map &&
+      p['obliqueSettings']['reference'] != '' &&
+      !rows(p, 'items').any(
+        (t) =>
+            t['kind'] == 'zone' && t['id'] == p['obliqueSettings']['reference'],
+      )) {
+    p['obliqueSettings']['reference'] = '';
+  }
   final ids = proximityTargets(p).map((item) => item['id']).toSet();
   for (final group in rows(p, 'groups')) {
     (group['placeProximity'] as Map?)?.removeWhere(
@@ -925,6 +938,34 @@ List<(double, double)> tableJoinPositions(Json p, Json item, Json neighbor) {
 
 /// Centred junction accepts different dimensions; circles never join.
 (String, String)? joinedEdges(Json p, Json a, Json b) {
+  if (obliqueAngle(a) || obliqueAngle(b)) {
+    final angle = number(a['angle']);
+    final difference = (number(b['angle']) - angle) % 360;
+    if (min(difference, 360 - difference) > .00001) return null;
+    final r = angle * pi / 180;
+    final dx =
+        number(b['x']) +
+        number(b['w']) / 2 -
+        number(a['x']) -
+        number(a['w']) / 2;
+    final dy =
+        number(b['y']) +
+        number(b['h']) / 2 -
+        number(a['y']) -
+        number(a['h']) / 2;
+    return joinedEdges(
+      p,
+      {...a, 'x': 0.0, 'y': 0.0, 'angle': 0.0},
+      {
+        ...b,
+        'x':
+            number(a['w']) / 2 + dx * cos(r) + dy * sin(r) - number(b['w']) / 2,
+        'y':
+            number(a['h']) / 2 - dx * sin(r) + dy * cos(r) - number(b['h']) / 2,
+        'angle': 0.0,
+      },
+    );
+  }
   final mode = p['joining'] ?? 'Aucun';
   if (mode == 'Aucun' ||
       a['kind'] != 'table' ||
@@ -1018,6 +1059,7 @@ Set<String> tableWallSides(Json p, Json table) {
 }
 
 Set<String> wallEdges(Json p, Json t) {
+  if (obliqueAngle(t)) return {};
   if (t['kind'] != 'table' || t['shape'] == 'cercle') return {};
   final room = p['room'];
   final allowed = tableWallSides(p, t);
@@ -1072,6 +1114,25 @@ class PlanGeometry {
     if (joinedEdges(project, a, b) != null) return true;
     if (parcoursInternalContact(project, a, b)) return true;
     if (!sameAssembly(a, b)) return false;
+    Json Function(Json) align = (item) => item;
+    if (obliqueAngle(a) || obliqueAngle(b)) {
+      if (((number(a['angle']) - number(b['angle'])) % 360).abs() > .00001) {
+        return false;
+      }
+      final r = number(a['angle']) * pi / 180;
+      align = (item) {
+        final x = number(item['x']) + number(item['w']) / 2;
+        final y = number(item['y']) + number(item['h']) / 2;
+        return {
+          ...item,
+          'x': x * cos(r) + y * sin(r) - number(item['w']) / 2,
+          'y': -x * sin(r) + y * cos(r) - number(item['h']) / 2,
+          'angle': 0.0,
+        };
+      };
+      a = align(a);
+      b = align(b);
+    }
     final ax = number(a['x']),
         ay = number(a['y']),
         aw = number(a['w']),
@@ -1097,6 +1158,7 @@ class PlanGeometry {
     }
     final assembly = items
         .where((i) => i['kind'] == 'table' && root(i['id']) == root(a['id']))
+        .map(align)
         .toList();
     final occupied = <Json>[...assembly];
     for (var i = 0; i < assembly.length; i++) {
@@ -1153,12 +1215,19 @@ class PlanGeometry {
     return true;
   }
 
-  Json view(Json table) => comfortTable(project, table);
+  Json view(Json table) => obliqueSeatingView(
+    project,
+    comfortTable(project, table),
+    blocked[table['id']] ?? {},
+  );
   Json bounds(Json a) => envelope(view(a), blocked[a['id']] ?? {});
   int capacity(Json t) {
     if (furnitureUse(t) != 'Places assises') return 0;
     if (t['kind'] != 'table') return autonomousCapacity(project, t);
     t = view(t);
+    if (t['_obliqueSeatPositions'] is List) {
+      return (t['_obliqueSeatPositions'] as List).length;
+    }
     final base = baseCapacity(t);
     final extra = adaptedPlaces(t).fold<int>(
       0,
@@ -1270,6 +1339,10 @@ bool fits(
   bool passages = true,
   PlanGeometry? geometry,
 }) {
+  if (a['kind'] == 'table' &&
+      (number(a['angle']) != 0 || p['arrangementMode'] == 'Oblique')) {
+    return obliqueTableFits(p, a, others);
+  }
   if (a['audienceLayout'] == true || number(a['angle']) != 0) {
     return audienceFits(p, a, others);
   }
@@ -1306,6 +1379,10 @@ bool fits(
 }
 
 bool wallClearanceFits(Json p, Json table) {
+  if (table['kind'] == 'table' &&
+      (number(table['angle']) != 0 || p['arrangementMode'] == 'Oblique')) {
+    return obliqueTableFits(p, table, []);
+  }
   if (table['kind'] != 'table' || furnitureUse(table) == 'Service') return true;
   final gap = furnitureUse(table) == furnitureUses[1]
       ? number(eventComfort(p)['parcoursWallGap'])
@@ -1365,6 +1442,7 @@ bool wallClearanceFits(Json p, Json table) {
 }
 
 bool tableOutsideRoom(Json p, Json table) {
+  if (number(table['angle']) != 0) return !obliqueInsideRoom(p, table);
   const epsilon = .0000001;
   final room = p['room'] as Json;
   return number(table['x']) < -epsilon ||
@@ -1422,7 +1500,9 @@ List<String> preparationNotes(Json p) => _preparationChecks(p).$2;
   for (final t in tables(p)) {
     if (unplacedTable(p, t)) {
       result.add(
-        parcoursActive(p) && t['parcoursUnplacedReason'] != null
+        p['arrangementMode'] == 'Oblique' && t['obliqueUnplacedReason'] != null
+            ? t['obliqueUnplacedReason'] as String
+            : parcoursActive(p) && t['parcoursUnplacedReason'] != null
             ? '${t['label']} : hors salle, ${t['parcoursUnplacedReason']}. Revoir les réglages du parcours ou le mobilier.'
             : '${t['label']} : hors salle, pas assez de place pour disposer toutes les tables. Réduire le nombre de tables ou revoir les dimensions et les passages.',
       );
@@ -1445,6 +1525,12 @@ List<String> preparationNotes(Json p) => _preparationChecks(p).$2;
       );
     }
     final capacity = geo.capacity(t);
+    final lost = number(geo.view(t)['_obliqueSeatLoss']).toInt();
+    if (lost > 0) {
+      notes.add(
+        '${t['label']} : $lost place(s) bloquée(s) au mur par l’inclinaison ; $capacity places utilisables.',
+      );
+    }
     if (t['kind'] == 'table' &&
         furnitureUse(t) == furnitureUses.first &&
         capacity < t['capacity']) {
@@ -1522,6 +1608,8 @@ List<String> preparationNotes(Json p) => _preparationChecks(p).$2;
         );
       } else if (a['audienceLayout'] != true &&
           b['audienceLayout'] != true &&
+          !unplacedTable(p, a) &&
+          !unplacedTable(p, b) &&
           a['kind'] == 'table' &&
           b['kind'] == 'table' &&
           !geo.internalContact(a, b) &&
@@ -2302,6 +2390,21 @@ const arrangementCorners = [
 ];
 
 int arrange(Json p) {
+  if (p['arrangementMode'] != 'Oblique') {
+    for (final t in tables(
+      p,
+    ).where((t) => t['obliqueLayout'] == true && t['fixed'] != true)) {
+      t['angle'] = 0.0;
+      t.remove('obliqueLayout');
+      t.remove('obliqueUnplacedReason');
+    }
+  }
+  if (p['arrangementMode'] == 'Oblique') {
+    return arrangeObliqueTables(
+      p,
+      Map<String, dynamic>.from(p['obliqueSettings'] as Map? ?? {}),
+    );
+  }
   if (p['arrangementMode'] == 'Scène') {
     return arrangeAudience(
       p,
@@ -3209,6 +3312,11 @@ List<Point<double>> placeLabelPositions(
   int count,
   Set<String> blocked,
 ) {
+  if (table['_obliqueSeatPositions'] is List<Point<double>>) {
+    return (table['_obliqueSeatPositions'] as List<Point<double>>)
+        .take(count)
+        .toList();
+  }
   final positions = <Point<double>>[];
   if (count == 0) return positions;
   if (table['kind'] != 'table') {
@@ -3637,8 +3745,19 @@ void validateProject(Json p) {
     }
   }
   if (p['arrangementMode'] != null &&
-      !['Standard', 'Parcours', 'Scène'].contains(p['arrangementMode'])) {
+      ![
+        'Standard',
+        'Parcours',
+        'Scène',
+        'Oblique',
+      ].contains(p['arrangementMode'])) {
     throw const FormatException('Mode de disposition invalide');
+  }
+  if (p['obliqueSettings'] != null) {
+    if (p['obliqueSettings'] is! Map) {
+      throw const FormatException('Réglages obliques invalides.');
+    }
+    validateObliqueSettings(p, Map<String, dynamic>.from(p['obliqueSettings']));
   }
   if (p['parcoursSettings'] != null) {
     final settings = p['parcoursSettings'];
@@ -3859,8 +3978,10 @@ void validateProject(Json p) {
           'chaise enfant',
           'emplacement PMR',
         ].contains(t['shape']) ||
-        number(t['x'], -1) < 0 ||
-        number(t['y'], -1) < 0 ||
+        (number(t['x'], -1) < 0 &&
+            !(obliqueAngle(t) && obliqueInsideRoom(p, t))) ||
+        (number(t['y'], -1) < 0 &&
+            !(obliqueAngle(t) && obliqueInsideRoom(p, t))) ||
         !number(t['x']).isFinite ||
         !number(t['y']).isFinite ||
         !number(t['w']).isFinite ||

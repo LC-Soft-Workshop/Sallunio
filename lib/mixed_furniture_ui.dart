@@ -1,6 +1,135 @@
 part of 'main.dart';
 
 extension _MixedFurnitureEditors on _HomeState {
+  Future<void> obliqueDisposition() async {
+    if (arranging || planReadOnly) return;
+    final zones = rows(p!, 'items').where((i) => i['kind'] == 'zone').toList();
+    final saved = p!['obliqueSettings'] as Map? ?? {};
+    final v = await form(
+      'Disposition des tables en oblique',
+      {
+        'layout': saved['layout'] ?? obliqueLayouts.first,
+        'angle': saved['angle'] ?? 45,
+        'reference': saved['reference'] ?? '',
+        'side': saved['side'] ?? 'Bas',
+        'wall': saved['wall'] ?? p!['wallSupport'] ?? 'Aucun',
+      },
+      {
+        'layout': 'Disposition des blocs',
+        'angle': 'Inclinaison des tables (degrés)',
+        'reference': 'Zone de référence (facultative)',
+        'side': 'Côté à aménager par rapport à la zone',
+        'wall': 'Appui au mur autorisé',
+      },
+      choices: {
+        'layout': obliqueLayouts,
+        'reference': ['', ...zones.map((z) => z['id'] as String)],
+        'side': seatingSideNames,
+        'wall': wallModes,
+      },
+      choiceLabels: {
+        '': 'Sans zone — utiliser la salle',
+        for (final z in zones) z['id'] as String: proximityTargetName(z),
+      },
+      numeric: {'angle'},
+      extraContent: const Text(
+        'Angle de 0 à 75°. Les assises, les allées et la distance à la zone se règlent dans Confort. '
+        'Les tables fixées et de service sont conservées. Un appui oblique peut supprimer les places bloquées par le mur. '
+        'Les tables incompatibles sont signalées sans modifier leurs dimensions.',
+      ),
+    );
+    if (v == null || !mounted) return;
+    final draft = clone(p!);
+    try {
+      validateObliqueSettings(draft, v);
+    } catch (e) {
+      toast('$e');
+      return;
+    }
+    draft['obliqueSettings'] = v;
+    draft['arrangementMode'] = 'Oblique';
+    refreshMixed(() => arranging = true);
+    final progress = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: KeyboardDialog(
+          content: Row(
+            children: [
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(),
+              ),
+              SizedBox(width: 16),
+              Expanded(child: Text('Disposition en cours…')),
+            ],
+          ),
+        ),
+      ),
+    );
+    unawaited(Navigator.of(context).push(progress));
+    try {
+      final result = await (widget.arrangementRunner ?? arrangeInBackground)(
+        draft,
+      );
+      if (!mounted) return;
+      if (progress.isActive) progress.navigator?.removeRoute(progress);
+      refreshMixed(() => arranging = false);
+      final warnings = (result['obliqueWarnings'] as List? ?? [])
+          .cast<String>();
+      if (warnings.isNotEmpty) {
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (c) => KeyboardDialog(
+            title: const Text('Tables non intégrées à la disposition'),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Text(
+                  '${warnings.join('\n\n')}\n\nContinuer place ces tables hors du plan, en rouge. Annuler conserve le plan précédent.',
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('Continuer'),
+              ),
+            ],
+          ),
+        );
+        if (proceed != true || !mounted) return;
+      }
+      change(() {
+        p!.clear();
+        p!.addAll(result);
+      });
+      final geometry = PlanGeometry(p!, rows(p!, 'items'));
+      final lost = tables(p!).fold<int>(
+        0,
+        (n, t) => n + number(geometry.view(t)['_obliqueSeatLoss']).toInt(),
+      );
+      toast(
+        lost == 0
+            ? 'Tables disposées. Vérifier les contrôles de préparation.'
+            : 'Tables disposées ; $lost place(s) bloquée(s) au mur retirée(s) de la capacité utilisable. Vérifier les assignations.',
+      );
+    } catch (e) {
+      if (mounted) {
+        toast('Disposition impossible : $e. Le plan précédent est conservé.');
+      }
+    } finally {
+      if (progress.isActive) progress.navigator?.removeRoute(progress);
+      if (mounted) refreshMixed(() => arranging = false);
+    }
+  }
+
   Future<void> assignmentSettings(Json event) async {
     final v = await form(
       'Attribution de l’événement',
@@ -466,6 +595,8 @@ class StandPortionsPainter extends CustomPainter {
   StandPortionsPainter(this.project, this.item, {this.showNames = true});
   @override
   void paint(Canvas c, Size s) {
+    c.save();
+    c.clipRect(Offset.zero & s);
     final horizontal = number(item['w']) >= number(item['h']),
         length = standLength(item);
     for (final a in standPortions(project, item['id'])) {
@@ -518,6 +649,7 @@ class StandPortionsPainter extends CustomPainter {
       )..layout(maxWidth: s.width);
       label.paint(c, const Offset(3, 2));
     }
+    c.restore();
   }
 
   @override

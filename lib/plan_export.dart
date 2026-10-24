@@ -131,6 +131,7 @@ String planSvg(
       '<g transform="translate($x $y) rotate(${number(item['angle'])} ${w / 2} ${h / 2})"><$shape fill="$fill"/><defs><clipPath id="clip$index"><$shape/></clipPath></defs>',
     );
     if (furnitureUse(item) == furnitureUses[1]) {
+      svg.write('<g clip-path="url(#clip$index)">');
       for (final a in standPortions(p, item['id'])) {
         final start = number(a['offset']) / standLength(item),
             extent = number(a['length']) / standLength(item);
@@ -140,6 +141,7 @@ String planSvg(
               : '<rect x="0" y="${start * h}" width="$w" height="${extent * h}" fill="${_hex(a['color'])}"/>',
         );
       }
+      svg.write('</g>');
     }
     if (item['zoneFill'] == 'Hachures' ||
         item['zoneFill'] == 'Hachures croisées') {

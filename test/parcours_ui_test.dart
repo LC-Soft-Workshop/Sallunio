@@ -149,10 +149,16 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Disposer mobilier'));
         await tester.pumpAndSettle();
+        expect(find.text('Mode de disposition'), findsOneWidget);
+        await tester.tap(find.text('Mode de disposition'));
+        await tester.pumpAndSettle();
         expect(
-          find.text('Mode de disposition'),
-          parcoursAvailable(p) ? findsOneWidget : findsNothing,
+          find.text('Parcours des exposants en S'),
+          parcoursAvailable(p) ? findsWidgets : findsNothing,
         );
+        expect(find.text('Tables en oblique'), findsWidgets);
+        await tester.tap(find.text('Standard').last);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Annuler'));
         await tester.pumpAndSettle();
       }

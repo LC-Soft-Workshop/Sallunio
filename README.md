@@ -2,11 +2,13 @@
 
 <img src="assets/branding/sallunio.png" alt="Icône officielle de Sallunio" width="96">
 
-**Sallunio 1.2.2 (anciennement Tableo)** est une application Windows en français pour préparer les événements : plans de salle, mobilier, réservations, attribution des places, accueil et service.
+**Sallunio 1.2.3 (anciennement Tableo)** est une application Windows en français pour préparer les événements : plans de salle, mobilier, réservations, attribution des places, accueil et service.
 
 L’application fonctionne **localement, sans compte**. Vos événements restent sur votre ordinateur. Android, la sauvegarde en ligne, le travail collaboratif et les rôles sont envisagés pour une future version 2 et ne sont pas inclus dans cette version.
 
 ## Télécharger la dernière version
+
+**[Installer Sallunio depuis le Microsoft Store](https://apps.microsoft.com/detail/9PNHKMRHHJML)** — version signée par Microsoft ; les mises à jour suivent les réglages du Store et de Windows. GitHub propose les mêmes fonctionnalités en version portable. La version 1.2.3 du Store devient disponible après sa certification et sa publication par Microsoft.
 
 **[Télécharger Sallunio pour Windows — ZIP](https://github.com/LC-Soft-Workshop/Sallunio/releases/latest/download/Sallunio-Windows.zip)**
 
@@ -18,6 +20,10 @@ Ce lien permanent télécharge la dernière version publiée. Le paquet est dest
 - [Signaler un problème ou proposer une amélioration](https://github.com/LC-Soft-Workshop/Sallunio/issues)
 
 Les retours des organisateurs sont les bienvenus : ce qui fonctionne bien, ce qui manque et ce qui gagnerait à être simplifié. Ne joignez pas de réservations réelles ou de données personnelles dans un signalement public ; un exemple fictif suffit généralement à reproduire un problème.
+
+## Nouveautés de la version 1.2.3
+
+Trois dispositions de tables en oblique : **éventail à trois blocs**, **deux blocs en miroir** et **inclinaison uniforme**, avec angle réglable et zone de référence facultative. Les rangées de stands utilisent les écarts de jonction et les distances de confort des exposants. Les contrôles prennent en compte les tables pivotées, les assises et les passages, avec des dégagements conservés sur les faces utilisées près des murs.
 
 ## Installer et mettre à jour
 
@@ -87,6 +93,22 @@ Dans **Mobilier**, le bouton **Écart** règle la valeur générale. Chaque type
 - Une pièce fixée, un mur ou un obstacle empêchant l’ouverture annule tous les déplacements proposés. L’opération est annulable. Choisir **Non** pour enregistrer le réglage en conservant les positions.
 
 Ces écarts sont distincts des allées et des réserves d’assise. Les zones et autres objets n’imposent pas de marge de passage supplémentaire avec les tables ; leurs chevauchements physiques restent contrôlés. Les chevauchements entre zones ne créent pas d’alerte.
+
+## Tables en oblique
+
+Dans **Disposer mobilier**, choisir **Tables en oblique**, puis l’une des trois dispositions :
+
+- **Éventail à trois blocs** : centre droit et côtés inclinés en sens opposés.
+- **Deux blocs en miroir** : deux ensembles avec des inclinaisons opposées.
+- **Inclinaison uniforme** : toutes les tables suivent la même inclinaison.
+
+L’angle proposé est **45°**, réglable de **0 à 75°**. Choisir éventuellement une **zone de référence** (une scène, par exemple), puis le côté à aménager : haut, bas, gauche ou droite. Sans zone, le calcul se base sur la salle.
+
+Les dimensions des tables rectangulaires ou carrées restent celles du mobilier. Les tables fixées et de service sont conservées. Les angles se règlent dans Disposer mobilier ; les distances restent dans **Confort**. Les stands utilisent les distances de circulation et d’exposants, sans réserve d’assise de repas ajoutée à chaque table. Les accolements autorisés et les écarts personnalisés sont respectés.
+
+Un appui autorisé ne permet pas de coller une face utilisée au mur : les côtés nécessaires aux assises, aux exposants et aux visiteurs gardent leur dégagement. Les contours réels après rotation sont contrôlés. Si un appui oblique bloque une place d’assise, la capacité utilisable est ajustée et signalée, sans changer la capacité déclarée du modèle.
+
+Les tables trop longues ou impossibles à intégrer sont détaillées avant application : **Annuler** conserve le plan précédent ; **Continuer** garde le mobilier non placé hors du plan, en rouge. Les réservations restent conservées ; revoir leurs assignations après une redisposition.
 
 ## Parcours des exposants
 

@@ -722,6 +722,7 @@ class _HomeState extends State<Home> {
       'seatingSides',
       'parcoursSettings',
       'audienceSettings',
+      'obliqueSettings',
       'arrangementMode',
       'arrangementCorner',
     ])
@@ -5455,8 +5456,11 @@ class _HomeState extends State<Home> {
       var corner = p!['arrangementCorner'] ?? arrangementCorners.first;
       final available = parcoursAvailable(p!);
       var mode =
-          p!['arrangementMode'] == 'Scène' &&
-              tables(p!).any((t) => t['kind'] != 'table')
+          p!['arrangementMode'] == 'Oblique' &&
+              tables(p!).any((t) => t['kind'] == 'table')
+          ? 'Oblique'
+          : p!['arrangementMode'] == 'Scène' &&
+                tables(p!).any((t) => t['kind'] != 'table')
           ? 'Scène'
           : available && p!['arrangementMode'] == 'Parcours'
           ? 'Parcours'
@@ -5486,8 +5490,7 @@ class _HomeState extends State<Home> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (available ||
-                        tables(p!).any((t) => t['kind'] != 'table'))
+                    if (available || tables(p!).isNotEmpty)
                       DropdownButtonFormField<String>(
                         initialValue: mode,
                         isExpanded: true,
@@ -5499,6 +5502,11 @@ class _HomeState extends State<Home> {
                             value: 'Standard',
                             child: Text('Standard'),
                           ),
+                          if (tables(p!).any((t) => t['kind'] == 'table'))
+                            const DropdownMenuItem(
+                              value: 'Oblique',
+                              child: Text('Tables en oblique'),
+                            ),
                           if (available)
                             const DropdownMenuItem(
                               value: 'Parcours',
@@ -5715,6 +5723,11 @@ class _HomeState extends State<Home> {
       final accepted = await Navigator.of(context).push(route);
       await route.completed;
       if (accepted != true || !mounted) return;
+      if (mode == 'Oblique') {
+        arrangementDialogOpen = false;
+        await obliqueDisposition();
+        return;
+      }
       if (mode == 'Scène') {
         arrangementDialogOpen = false;
         await audienceDisposition();
