@@ -151,11 +151,26 @@ MagneticSnap magneticSnap(Json p, Set<String> ids, {double threshold = .14}) {
   final room = p['room'],
       width = number(room['width']),
       height = number(room['height']);
-  final geometry = PlanGeometry(p, rows(p, 'items'));
+  // Wall clearance only needs contacts involving the furniture being moved.
+  final bounds = <String, Json>{};
+  Json movingBounds(Json item) => bounds.putIfAbsent(item['id'], () {
+    final blocked = wallEdges(p, item);
+    if ((p['joining'] ?? 'Aucun') != 'Aucun') {
+      for (final other in [...moving, ...stationary]) {
+        if (identical(item, other)) continue;
+        final contact = joinedEdges(p, item, other);
+        if (contact != null) blocked.add(contact.$1);
+      }
+    }
+    return envelope(
+      obliqueSeatingView(p, comfortTable(p, item), blocked),
+      blocked,
+    );
+  });
   double clearance(Json item, String edge) {
     if (item['kind'] != 'table' || item['capacity'] == 0) return 0;
     if (item['shape'] != 'cercle' && wallSides(p).contains(edge)) return 0;
-    final e = geometry.bounds(item);
+    final e = movingBounds(item);
     final seat = switch (edge) {
       'left' => number(item['x']) - number(e['x']),
       'top' => number(item['y']) - number(e['y']),

@@ -6,6 +6,29 @@ version ouvre cette même base ; elle ne fournit aucune base à remplacer.
 Le stockage refuse de retomber dans le dossier du logiciel si le dossier personnel
 Windows ne peut pas être trouvé. Le nettoyage des livraisons ne touche pas ce dossier.
 
+## Copies de secours et récupération
+
+Avant certaines modifications, Sallunio conserve automatiquement l'état précédent
+de l'événement dans la même base locale : au plus une copie toutes les quinze minutes,
+jusqu'à cinq par événement et cinquante au total. La suppression d'un événement
+conserve aussi une dernière copie. Dans **Fichiers → Récupérer une version précédente**,
+choisir une date crée un événement séparé, sans remplacer les événements actuels.
+Ce menu permet également de supprimer définitivement les copies de secours.
+
+Ces copies contiennent les mêmes informations personnelles que les événements et
+ne sont pas envoyées sur Internet. Elles ne remplacent pas une sauvegarde exportée
+sur un autre support en cas de panne du disque. Si un événement devient illisible,
+ses données restent conservées et les autres événements peuvent encore être ouverts.
+
+Si un enregistrement échoue, une alerte reste visible : **Réessayer** ou
+**Sauvegarder une copie** permet de protéger les dernières modifications. La fermeture
+normale attend la fin des écritures en cours. Les exports JSON, CSV et PDF remplacent
+l'ancien fichier seulement après écriture complète de leur remplacement.
+
+Le bouton **Aide** ouvre le [wiki utilisateur Sallunio](https://github.com/LC-Soft-Workshop/Sallunio/wiki).
+
+## Installer une mise à jour
+
 Pour mettre à jour, décompresser la nouvelle livraison dans son propre dossier
 `Sallunio-numéro-de-version`, fermer l'ancienne application et lancer la nouvelle.
 Ne jamais décompresser un logiciel dans le dossier des données personnelles.

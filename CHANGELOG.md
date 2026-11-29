@@ -3,6 +3,62 @@
 Historique en français, établi à partir des validations conservées du projet.
 Les anciennes versions ne constituent pas des livraisons GitHub rétroactives.
 
+## 1.3.0
+
+Publication du 29 novembre 2026.
+
+- Nombre d’allées intérieures réglable de 0 à 10 pour les sièges en rangées droites, en éventail et en arc de cercle ; réglage mémorisé par zone et conservé dans les sauvegardes. Zéro supprime les séparations intérieures imposées tout en conservant les espacements de Confort et les contrôles de collision. Les anciens réglages gardent leur comportement par défaut.
+- Disposition guidée par les choix du périmètre, du mobilier et du mode ; périmètre toujours visible, sélection détaillée du mobilier repliable. Accès au bilan et aux raisons du mobilier non placé depuis le message de résultat.
+- Lecture d’import annulable, avec arrêt du traitement en arrière-plan avant toute écriture dans les événements.
+
+- Fiabilité et sécurité des imports : import partiel de tous les mobiliers, respect du verrou du plan à l’import, validation des dimensions et décodage réel des images importées. Imports bornés et analyse des fichiers hors de l’interface.
+- Navigation temporaire réinitialisée au relâchement de la touche, même lorsqu’un menu a pris le focus, et à la perte de focus de l’application.
+- Copies de secours locales récupérables depuis Fichiers, conservées avant modification et suppression, avec une limite de 5 par événement et 50 au total. Un événement illisible est conservé sans empêcher l’ouverture des autres.
+- Alerte persistante en cas d’échec d’enregistrement, boutons Réessayer et Sauvegarder une copie, et fermeture Windows attendant les écritures en cours. Les exports remplacent l’ancien fichier seulement après écriture complète d’un fichier provisoire.
+- Compteurs repliables sur les petits écrans, navigation latérale compacte avec libellés, mode Plan agrandi et indication de l’outil de sélection actif. Erreurs numériques affichées au niveau du champ concerné et angle oblique validé avant fermeture du formulaire.
+- Bouton Aide ouvrant le wiki Sallunio existant, avec documentation actualisée des zones, des allées, des outils et de la récupération des données.
+- Historique d’annulation allégé : les copies isolent les données modifiables sans dupliquer les longues chaînes des images. La récupération ne charge qu’une copie complète à la fois.
+
+- Appui configurable sur les limites de chaque zone aménageable, avec les mêmes combinaisons que pour la salle, dans les modes standard, parcours, oblique et spectacle. Les bords d’appui et leurs effets sur les assises sont mémorisés par zone.
+
+- Mobilier non placé rangé avec un petit écart fixe, indépendant des distances de confort de l’événement.
+
+- Sélection rectangulaire possible depuis l’espace extérieur au plan pour reprendre ensemble le mobilier non placé. Le cadrage inclut ses dimensions pivotées et une marge de manipulation.
+
+- Bouton main pour basculer entre sélection et déplacement du plan. Touche de navigation configurable (Espace, Ctrl, Alt ou Maj), mémorisée pour l’application et indiquée près du plan.
+
+- Navigation sur portable avec Espace + glisser du clic gauche, en complément du bouton central. Les infobulles et Ctrl+clic restent disponibles avec la sélection rectangulaire par défaut.
+
+- Sélection par rectangle activée par défaut. Le bouton central maintenu déplace la vue dans tous les modes, le clic gauche sert à la sélection et à la manipulation.
+
+- Rangement commun du mobilier non placé à droite du plan, avec prise en compte des rotations, des pièces déjà sorties et des autres mobiliers sans capacité.
+
+- Déplacement de la sélection dans tous les modes, y compris rectangle et groupes accolés. Les sélections mixtes de mobilier, zones et annotations se déplacent ensemble.
+
+- Une disposition générale de tables préserve les zones aménagées pour d’autres modèles, notamment les chaises de spectacle, et peut en sortir une table introduite par une disposition antérieure.
+
+- Vérification des exclusions superposées aux zones aménageables pour les dispositions standard, oblique et spectacle, indépendamment de l’ordre d’affichage.
+
+- La disposition générale ouvre Toute la salle et adapte les modèles au mode choisi. Le formulaire oblique affiche aussi son périmètre et ses modèles pour éviter de reprendre une ancienne sélection de chaises.
+
+- Les rangées droites utilisent la largeur de la zone Spectacle même avec une scène décentrée. Les marges suivent les murs réels et les chaises non placées peuvent être reprises en relançant la disposition de leur zone.
+
+- Redimensionnement de la fenêtre plus réactif sur les plans chargés : le dessin réutilise la géométrie des tables au lieu de la recalculer pour chaque meuble.
+
+- Rotation et redimensionnement plus réactifs : les objets manipulés et leurs poignées sont redessinés pendant le geste. Les contrôles se recalculent au relâchement.
+
+- Une seule commande de création de zone, avec un réglage « Zone aménageable » et un raccourci de disposition au clic droit. Le double-clic ouvre les propriétés.
+- Déplacements fluidifiés sur le plan, y compris en zoom et pour les objets pivotés. Les contrôles du plan sont actualisés au relâchement.
+
+- Choix explicite du périmètre : toute la salle, hors zones d’aménagement ou une zone précise. Le mobilier et les espaces des zones sont préservés lors d’une disposition extérieure.
+- Destination du mobilier à l’ajout : espace général ou zone d’aménagement, dans la limite du stock autorisé. Aide contextuelle et guide des zones disponible dans le wiki.
+
+- Zones d’aménagement non excluantes : disposition limitée au mobilier dont le centre est dans la zone, avec choix d’un ou plusieurs modèles et conservation du reste du plan.
+- Plusieurs dispositions et parcours locaux peuvent coexister ; réglages mémorisés par zone, tracés conservés dans les sauvegardes et exports du plan. Les frontières de zones ne sont pas traitées comme des murs.
+- Catégorie « Autre mobilier » pour les grilles sur pied, portants et équipements libres : plusieurs modèles, dimensions et stocks propres, sans places ni réservations, inclusion facultative dans la disposition.
+- Contrôles renforcés : panne de stockage simulée, écriture ralentie, reprise après interruption forcée d’une transaction fictive et accessibilité automatisée à 125 % et 150 %.
+- Distance devant la scène confirmée dans Confort ; calcul des sièges en arrière-plan, annulations et retour arrière préservés.
+
 ## 1.2.3
 
 - Nouvelles dispositions de tables en oblique : éventail à trois blocs, deux blocs en miroir et inclinaison uniforme. Angle proposé de 45°, réglable de 0 à 75°, avec zone de référence facultative et choix du côté à aménager.

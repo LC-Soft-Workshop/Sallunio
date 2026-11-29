@@ -47,6 +47,8 @@ void main() {
       await tester.tap(find.text('Disposer mobilier'));
       await tester.pumpAndSettle();
       final snapshot = find.byKey(const ValueKey('parcours-snapshot'));
+      await tester.ensureVisible(snapshot);
+      await tester.pumpAndSettle();
       final rect = tester.getRect(snapshot), scale = rect.width / 18;
       await tester.tapAt(rect.topLeft + Offset(9 * scale, 5 * scale));
       await tester.pumpAndSettle();

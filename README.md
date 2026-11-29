@@ -2,13 +2,13 @@
 
 <img src="assets/branding/sallunio.png" alt="Icône officielle de Sallunio" width="96">
 
-**Sallunio 1.2.3 (anciennement Tableo)** est une application Windows en français pour préparer les événements : plans de salle, mobilier, réservations, attribution des places, accueil et service.
+**Sallunio 1.3.0 (anciennement Tableo)** est une application Windows en français pour préparer les événements : plans de salle, mobilier, réservations, attribution des places, accueil et service.
 
 L’application fonctionne **localement, sans compte**. Vos événements restent sur votre ordinateur. Android, la sauvegarde en ligne, le travail collaboratif et les rôles sont envisagés pour une future version 2 et ne sont pas inclus dans cette version.
 
 ## Télécharger la dernière version
 
-**[Installer Sallunio depuis le Microsoft Store](https://apps.microsoft.com/detail/9PNHKMRHHJML)** — version signée par Microsoft ; les mises à jour suivent les réglages du Store et de Windows. GitHub propose les mêmes fonctionnalités en version portable. La version 1.2.3 du Store devient disponible après sa certification et sa publication par Microsoft.
+**[Installer Sallunio depuis le Microsoft Store](https://apps.microsoft.com/detail/9PNHKMRHHJML)** — version signée par Microsoft ; les mises à jour suivent les réglages du Store et de Windows. GitHub propose les mêmes fonctionnalités en version portable. La version 1.3.0 du Store devient disponible après sa certification et sa publication par Microsoft.
 
 **[Télécharger Sallunio pour Windows — ZIP](https://github.com/LC-Soft-Workshop/Sallunio/releases/latest/download/Sallunio-Windows.zip)**
 
@@ -21,7 +21,18 @@ Ce lien permanent télécharge la dernière version publiée. Le paquet est dest
 
 Les retours des organisateurs sont les bienvenus : ce qui fonctionne bien, ce qui manque et ce qui gagnerait à être simplifié. Ne joignez pas de réservations réelles ou de données personnelles dans un signalement public ; un exemple fictif suffit généralement à reproduire un problème.
 
-## Nouveautés de la version 1.2.3
+## Nouveautés de la version 1.3.0
+
+- **Plusieurs dispositions dans une même salle** : une zone aménageable peut accueillir les repas, une autre les sièges d’un spectacle, et le reste un parcours d’exposants. Choix du périmètre et des modèles à disposer, ajout direct du mobilier dans une zone et raccourci au clic droit.
+- **Sièges : de 0 à 10 allées intérieures**, en rangées droites, éventail ou arc de cercle. Le nombre se règle dans la disposition ; les largeurs et espacements restent dans Confort. Les réglages sont mémorisés par zone.
+- **Autre mobilier** : grilles, portants et équipements libres avec dimensions et stock propres, inclusion facultative dans la disposition, sans places ni réservations.
+- **Plan plus accessible** : sélection rectangulaire par défaut, sélection et déplacement aussi hors salle, mode main, molette centrale ou touche configurable pour déplacer la vue, compteurs repliables et mode Plan agrandi.
+- **Protection du travail** : copies de secours récupérables depuis Fichiers, alerte d’échec d’enregistrement avec reprise, fermeture attendant les écritures, exports préservant l’ancien fichier et import annulable.
+- Corrections d’import, de verrouillage, de validation des images et dimensions ; manipulation et historique allégés. Le bouton **Aide** ouvre directement le wiki.
+
+Voir le [guide des zones aménageables](https://github.com/LC-Soft-Workshop/Sallunio/wiki/Zones-amenageables) et le [changelog complet](CHANGELOG.md).
+
+### Dispositions de tables conservées
 
 Trois dispositions de tables en oblique : **éventail à trois blocs**, **deux blocs en miroir** et **inclinaison uniforme**, avec angle réglable et zone de référence facultative. Les rangées de stands utilisent les écarts de jonction et les distances de confort des exposants. Les contrôles prennent en compte les tables pivotées, les assises et les passages, avec des dégagements conservés sur les faces utilisées près des murs.
 
@@ -73,6 +84,16 @@ Les bases `%APPDATA%\Tableo\tableo.sqlite`, les projets et sauvegardes Tableo re
 7. Examiner les contrôles et vérifier les conditions réelles avant d’exporter les documents utiles.
 
 Enregistrer un réglage ne déplace pas automatiquement les tables déjà placées. Relancer la disposition ou l’attribution lorsque le changement doit être appliqué à leur organisation. Les pièces fixées et attributions verrouillées sont conservées ; les conflits restent signalés.
+
+## Zones aménageables et dispositions locales
+
+Double-cliquer sur une **Zone** et régler **Zone aménageable** : **Non** réserve son espace hors des dispositions automatiques ; **Oui** permet d’y arranger le mobilier. Il ne s’agit pas d’un nouvel objet distinct des zones.
+
+Dans **Disposer mobilier**, choisir **Toute la salle**, **Hors zones d’aménagement** ou une zone nommée, puis les modèles et le mode. Une disposition locale concerne les meubles dont le centre est dans cette zone. Une exclusion superposée est toujours soustraite, quel que soit l’ordre d’affichage. Le mobilier fixé et non sélectionné est conservé.
+
+Pour les sièges face à une scène, **Nombre d’allées intérieures = 0** supprime les séparations intérieures imposées, tout en conservant les distances entre rangées et les contrôles. Une zone locale doit être rectangulaire et non pivotée ; ses appuis se règlent sur ses limites.
+
+Les copies de secours sont accessibles dans **Fichiers → Récupérer une version précédente**. Elles restent sur le même disque et complètent une sauvegarde exportée sur un autre support.
 
 ## Plan, zones et accolements
 

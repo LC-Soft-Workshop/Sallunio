@@ -24,12 +24,20 @@ Json furnitureAabb(Json t) {
 bool obliqueInsideRoom(Json p, Json shape, {double margin = 0}) {
   final room = p['room'] as Json;
   final polygon = roomPolygon(room);
+  final boundary = p['_layoutBounds'] as Map?;
+  final left = number(boundary?['x']), top = number(boundary?['y']);
+  final right = boundary == null
+      ? number(room['width'])
+      : left + number(boundary['w']);
+  final bottom = boundary == null
+      ? number(room['height'])
+      : top + number(boundary['h']);
   return furnitureCorners(shape).every(
         (v) =>
-            v.x >= margin - .000001 &&
-            v.y >= margin - .000001 &&
-            v.x <= number(room['width']) - margin + .000001 &&
-            v.y <= number(room['height']) - margin + .000001,
+            v.x >= left + margin - .000001 &&
+            v.y >= top + margin - .000001 &&
+            v.x <= right - margin + .000001 &&
+            v.y <= bottom - margin + .000001,
       ) &&
       (polygon.isEmpty || polygonFits(furnitureAabb(shape), room));
 }
@@ -56,6 +64,7 @@ Json obliqueSeatRectangle(Json t, Point<double> point, int slot) {
 
 /// Runtime-only view: no cached room geometry or seat loss is saved on the item.
 Json obliqueSeatingView(Json p, Json t, Set<String> blocked) {
+  p = layoutContext(p, t);
   if (!obliqueAngle(t) || furnitureUse(t) != furnitureUses.first) return t;
   var count = ordinaryCapacity(t, blocked);
   if (p['comfort'] != null) count = min(count, comfortableCapacity(t));

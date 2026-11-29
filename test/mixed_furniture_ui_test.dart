@@ -42,7 +42,9 @@ void main() {
     (t) async {
       desktop(t);
       final store = SnapshotStore()..saved = audiencePlan(count: 12);
-      await t.pumpWidget(Tableo(store: store));
+      await t.pumpWidget(
+        Tableo(store: store, arrangementRunner: (p) async => arrangeProject(p)),
+      );
       await t.pumpAndSettle();
       await t.tap(find.text('Disposer mobilier'));
       await t.pumpAndSettle();
@@ -83,7 +85,9 @@ void main() {
             'seating': 'Chaises',
           },
       ];
-      await t.pumpWidget(Tableo(store: store));
+      await t.pumpWidget(
+        Tableo(store: store, arrangementRunner: (p) async => arrangeProject(p)),
+      );
       await t.pumpAndSettle();
       await t.tap(find.text('Mobilier').first);
       await t.pumpAndSettle();
@@ -141,7 +145,10 @@ void main() {
       await t.pumpWidget(
         RepaintBoundary(
           key: capture,
-          child: Tableo(store: store),
+          child: Tableo(
+            store: store,
+            arrangementRunner: (p) async => arrangeProject(p),
+          ),
         ),
       );
       await t.pumpAndSettle();
@@ -165,7 +172,9 @@ void main() {
       desktop(t);
       final store = SnapshotStore()..saved = standPlan();
       store.saved['groups'] = [exhibitor('a', 3)];
-      await t.pumpWidget(Tableo(store: store));
+      await t.pumpWidget(
+        Tableo(store: store, arrangementRunner: (p) async => arrangeProject(p)),
+      );
       await t.pumpAndSettle();
       await t.tap(find.text('Réservations').first);
       await t.pumpAndSettle();
@@ -214,7 +223,9 @@ void main() {
     (t) async {
       desktop(t);
       final store = SnapshotStore()..saved = audiencePlan(count: 8);
-      await t.pumpWidget(Tableo(store: store));
+      await t.pumpWidget(
+        Tableo(store: store, arrangementRunner: (p) async => arrangeProject(p)),
+      );
       await t.pumpAndSettle();
       await t.tap(find.text('Disposer mobilier'));
       await t.pumpAndSettle();
@@ -244,7 +255,9 @@ void main() {
         'layout': audienceLayouts.first,
         'side': 'Bas',
       });
-      await t.pumpWidget(Tableo(store: store));
+      await t.pumpWidget(
+        Tableo(store: store, arrangementRunner: (p) async => arrangeProject(p)),
+      );
       await t.pumpAndSettle();
       final id = tables(store.saved).first['id'];
       final item = find.byKey(ValueKey('plan-item-$id'));

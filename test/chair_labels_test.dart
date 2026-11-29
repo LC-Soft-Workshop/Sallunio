@@ -98,6 +98,7 @@ void main() {
       final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       await mouse.moveTo(t.getCenter(item));
+      await t.pump();
       await t.pump(const Duration(milliseconds: 700));
       expect(
         find.textContaining('Modèle de mobilier : Chaise pliante bleue'),

@@ -37,11 +37,7 @@ extension _OrganizerEditors on _HomeState {
       selectionRectangle.value = null;
       final hit = planItemAt(point);
       if (hit != null) {
-        selectPlanItem(
-          hit,
-          additive: HardwareKeyboard.instance.isControlPressed,
-          toggleHandles: true,
-        );
+        selectPlanItem(hit, additive: additiveClick, toggleHandles: true);
       } else if (!HardwareKeyboard.instance.isControlPressed) {
         clearPlanSelection();
       }

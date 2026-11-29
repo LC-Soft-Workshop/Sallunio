@@ -57,6 +57,7 @@ class BackupMergePlan {
     required this.reservations,
   }) : target = clone(target),
        sources = sources.map(clone).toList() {
+    requireEditable(target, plan: furniture);
     if (!rooms && !furniture && !reservations) {
       throw const FormatException(
         'Choisir les salles, le mobilier et/ou les réservations.',
@@ -183,18 +184,10 @@ class BackupMergePlan {
         copy['name'] = unique(entry.name, entry.origin, names);
         rows(result, 'types').add(copy);
       }
-      result['items'] = rows(target, 'items')
-          .where(
-            (item) => ![
-              'table',
-              'bench',
-              'banc',
-              'chair',
-              'pmr',
-            ].contains(item['kind']),
-          )
-          .map(clone)
-          .toList();
+      result['items'] = rows(
+        target,
+        'items',
+      ).where((item) => !isSeatingFurniture(item)).map(clone).toList();
       for (final item in rows(result, 'items')) {
         itemIds[reference(-1, item['id'])] = item['id'];
       }
@@ -204,9 +197,7 @@ class BackupMergePlan {
       ).map((i) => '${i['label']}'.trim().toLowerCase()).toSet();
       for (var source = -1; source < sources.length; source++) {
         final event = source < 0 ? target : sources[source];
-        for (final item in rows(event, 'items').where(
-          (i) => ['table', 'bench', 'banc', 'chair', 'pmr'].contains(i['kind']),
-        )) {
+        for (final item in rows(event, 'items').where(isSeatingFurniture)) {
           final type = item['type'];
           if (type != null && !typeIds.containsKey(reference(source, type))) {
             continue;

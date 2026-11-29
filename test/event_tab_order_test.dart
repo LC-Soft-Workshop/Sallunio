@@ -65,8 +65,13 @@ void main() {
         await store.save(e);
       }
       await store.saveEventOrder(['b', 'c', 'a']);
+      await store.savePanShortcut('Alt');
       await store.save(events[1]..['name'] = 'Fictif renommé');
       await store.close();
+      final reopened = Store();
+      await reopened.open(path: folder.path);
+      expect(reopened.panShortcut, 'Alt');
+      await reopened.close();
       await store.open(path: folder.path);
       expect(store.orderedEvents(await store.load()).map((e) => e['id']), [
         'b',

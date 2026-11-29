@@ -6,7 +6,7 @@ import 'package:tableo/main.dart';
 
 import 'attributions_test.dart' show SnapshotStore, desktop;
 import 'joining_test.dart' show table;
-import 'plan_toolbar_test.dart' show clickTool;
+import 'plan_toolbar_test.dart' show clickTool, tool;
 
 Future<void> action(WidgetTester t, String value) async {
   await clickTool(t, 'organize');
@@ -99,6 +99,31 @@ void main() {
       await gesture.up();
       await t.pumpAndSettle();
       expect(find.textContaining('2 table(s)'), findsOneWidget);
+      final beforeMove = clone(store.saved);
+      final item = find.byKey(const ValueKey('plan-item-a'));
+      final moving = await t.startGesture(t.getCenter(item));
+      await moving.moveBy(const Offset(40, 20));
+      await t.pump();
+      await moving.moveBy(const Offset(15, 10));
+      await t.pump();
+      await moving.up();
+      await t.pumpAndSettle();
+      final moved = tables(store.saved);
+      expect(number(moved[0]['x']), greaterThan(1));
+      expect(number(moved[0]['y']), greaterThan(2));
+      expect(
+        number(moved[1]['x']) - number(moved[0]['x']),
+        closeTo(3, .000001),
+      );
+      expect(moved[2], tables(beforeMove)[2]);
+      expect(
+        t.widget<PopupMenuButton<String>>(tool('select')).tooltip,
+        contains('rectangle'),
+      );
+      await t.tap(find.byTooltip('Annuler'));
+      await t.pumpAndSettle();
+      expect(store.saved['items'], beforeMove['items']);
+
       expect(t.takeException(), isNull);
     },
   );
@@ -138,4 +163,47 @@ void main() {
     expect(rows(store.saved, 'groups').single['waiting'], isNot(true));
     expect(t.takeException(), isNull);
   });
+  testWidgets(
+    'Rectangle starts in outer workspace and selects parked furniture for moving into room',
+    (t) async {
+      desktop(t);
+      final store = SnapshotStore();
+      store.saved['groups'] = <Json>[];
+      store.saved['items'] = [
+        table('inside', 3, 3),
+        table('outside-a', 14, 2)..['unplacedByArrangement'] = true,
+        table('outside-b', 14, 4)
+          ..addAll({'unplacedByArrangement': true, 'angle': 35.0}),
+      ];
+      await t.pumpWidget(Tableo(store: store));
+      await t.pumpAndSettle();
+      final a = find.byKey(const ValueKey('plan-item-outside-a'));
+      final b = find.byKey(const ValueKey('plan-item-outside-b'));
+      final viewport = t.getRect(
+        find.byKey(const ValueKey('plan-view-navigation')),
+      );
+      final first = t.getRect(a), second = t.getRect(b);
+      final begin = Offset(viewport.right - 2, second.bottom + 12);
+      final end = Offset(first.left - 14, first.top - 12);
+      final rectangle = await t.startGesture(begin);
+      await rectangle.moveTo(end);
+      await t.pump();
+      await rectangle.up();
+      await t.pumpAndSettle();
+      expect(find.textContaining('2 table(s)'), findsOneWidget);
+      final scale = t.getSize(a).width / 1.8;
+      final drag = await t.startGesture(t.getCenter(a));
+      await drag.moveBy(Offset(-7 * scale, scale));
+      await t.pump();
+      await drag.up();
+      await t.pumpAndSettle();
+      final pieces = tables(store.saved);
+      expect(number(pieces[1]['x']), lessThan(12));
+      expect(number(pieces[2]['x']), closeTo(number(pieces[1]['x']), .0001));
+      expect(pieces[1]['unplacedByArrangement'], isNull);
+      expect(pieces[2]['unplacedByArrangement'], isNull);
+      expect(number(pieces[0]['x']), 3);
+      expect(t.takeException(), isNull);
+    },
+  );
 }

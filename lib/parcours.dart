@@ -193,18 +193,20 @@ List<String> parcoursWarnings(Json p) {
   return warnings;
 }
 
-List<List<Point<double>>> parcoursPaths(Json p, {bool allowStale = false}) =>
-    !(allowStale
-        ? parcoursActive(p) && validParcoursPlan(p['parcoursPlan'])
-        : parcoursCurrent(p))
-    ? []
-    : [
-        for (final path in p['parcoursPlan']['paths'] as List)
-          [
-            for (final point in path as List)
-              Point(number(point[0]), number(point[1])),
-          ],
-      ];
+List<List<Point<double>>> parcoursPaths(Json p, {bool allowStale = false}) => [
+  ...(!(allowStale
+          ? parcoursActive(p) && validParcoursPlan(p['parcoursPlan'])
+          : parcoursCurrent(p))
+      ? []
+      : [
+          for (final path in p['parcoursPlan']['paths'] as List)
+            [
+              for (final point in path as List)
+                Point(number(point[0]), number(point[1])),
+            ],
+        ]),
+  ...layoutParcoursPaths(p, allowStale: allowStale),
+];
 
 List<List<Point<double>>> parcoursArrows(Json p) => [
   for (final route in parcoursPaths(p))
@@ -234,6 +236,10 @@ List<List<Point<double>>> parcoursArrows(Json p) => [
 /// Only the private back-to-back strip and actual end contacts waive the public aisle.
 /// Physical overlap is still tested separately by fits and preparation checks.
 bool parcoursInternalContact(Json p, Json a, Json b) {
+  if (a['layoutAreaId'] != null || b['layoutAreaId'] != null) {
+    if (a['layoutAreaId'] != b['layoutAreaId']) return false;
+    p = layoutContext(p, a);
+  }
   if (parcoursActive(p) &&
       a['parcoursMaze'] == true &&
       b['parcoursMaze'] == true &&
@@ -1476,7 +1482,7 @@ final _frontCoverageCache = <String, List<String>>{};
 List<Json> parcoursUnservedTables(Json p) {
   if (!parcoursCurrent(p) || parcoursPaths(p).isEmpty) return [];
   final key =
-      '${p['parcoursPlan']['signature']}|${jsonEncode(p['parcoursPlan']['paths'])}|${jsonEncode(p['parcoursPlan']['blocks'])}';
+      '${p['parcoursPlan']['signature']}|${jsonEncode(p['parcoursPlan']['paths'])}|${jsonEncode(p['parcoursPlan']['blocks'])}|${jsonEncode(p['parcoursPlan']['selectedIds'])}';
   final cached = _frontCoverageCache[key];
   if (cached != null) {
     return tables(p).where((t) => cached.contains(t['id'])).toList();
@@ -1500,7 +1506,11 @@ List<Json> parcoursUnservedTables(Json p) {
       }
     }
   }
-  final missing = _unservedFronts(grid, walk);
+  final selected = p['parcoursPlan']['selectedIds'] as List?;
+  final missing = _unservedFronts(
+    grid,
+    walk,
+  ).where((t) => selected == null || selected.contains(t['id'])).toList();
   if (_frontCoverageCache.length >= 16) _frontCoverageCache.clear();
   _frontCoverageCache[key] = missing.map((t) => t['id'] as String).toList();
   return missing;

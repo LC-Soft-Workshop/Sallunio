@@ -15,6 +15,7 @@ extension _PlanRotation on _HomeState {
           .globalToLocal(global) /
       scale;
   void finishPlanRotation() {
+    if (rotationDrag == null) return;
     rotationDrag = null;
     persist();
   }
@@ -122,16 +123,16 @@ extension _PlanRotation on _HomeState {
                 degrees = HardwareKeyboard.instance.isShiftPressed
                     ? (degrees / 15).round() * 15.0
                     : degrees.roundToDouble();
-                refreshMixed(() {
-                  if (rotatePlanFromOrigins(
-                    p!,
-                    drag.origins,
-                    Point(drag.pivot.dx, drag.pivot.dy),
-                    degrees,
-                  )) {
-                    drag.degrees = degrees;
-                  }
-                });
+                if (degrees != drag.degrees &&
+                    rotatePlanFromOrigins(
+                      p!,
+                      drag.origins,
+                      Point(drag.pivot.dx, drag.pivot.dy),
+                      degrees,
+                    )) {
+                  drag.degrees = degrees;
+                  geometryPreview.value++;
+                }
               },
               onPanEnd: (_) => finishPlanRotation(),
               onPanCancel: finishPlanRotation,

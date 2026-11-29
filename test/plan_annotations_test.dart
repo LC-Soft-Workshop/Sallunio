@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tableo/domain.dart';
 import 'package:tableo/parcours.dart';
-import 'package:tableo/parcours_painter.dart';
 import 'package:tableo/exports.dart';
 import 'package:tableo/main.dart';
 
@@ -126,18 +125,10 @@ void main() {
     await t.pumpAndSettle();
     final stack = t.widget<Stack>(find.byKey(const ValueKey('plan-canvas')));
     final infoIndex = stack.children.indexWhere(
-      (w) =>
-          w is Positioned &&
-          w.child is GestureDetector &&
-          w.child.key == const ValueKey('plan-item-opaque-info'),
+      (w) => w.key == const ValueKey(('plan-layer', 'opaque-info', 'body')),
     );
     final routeIndex = stack.children.indexWhere(
-      (w) =>
-          w is Positioned &&
-          w.child is IgnorePointer &&
-          (w.child as IgnorePointer).child is CustomPaint &&
-          ((w.child as IgnorePointer).child as CustomPaint).painter
-              is ParcoursPainter,
+      (w) => w.key == const ValueKey('plan-visitor-route'),
     );
     expect(infoIndex, greaterThanOrEqualTo(0));
     expect(routeIndex, greaterThan(infoIndex));

@@ -2,15 +2,19 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'parcours.dart';
+import 'import_safety.dart';
 
 part 'mixed_furniture.dart';
 part 'organizer_features.dart';
 part 'oblique_tables.dart';
+part 'layout_areas.dart';
 
 bool isPlanAnnotation(Json item) =>
     ['info', 'text', 'image', 'arrow'].contains(item['kind']);
-List<Json> physicalPlanItems(Json p) =>
-    rows(p, 'items').where((i) => !isPlanAnnotation(i)).toList();
+List<Json> physicalPlanItems(Json p) => rows(
+  p,
+  'items',
+).where((i) => !isPlanAnnotation(i) && !isLayoutArea(i)).toList();
 
 typedef Json = Map<String, dynamic>;
 const zoneColors = <String, int>{
@@ -148,6 +152,9 @@ Json comfortTable(Json p, Json t) {
 }
 
 double tablePassageGap(Json p, Json a, Json b, PlanGeometry geo) {
+  if (a['layoutAreaId'] != null && a['layoutAreaId'] == b['layoutAreaId']) {
+    p = layoutContext(p, a);
+  }
   final base = eventTableGap(p);
   // Rotated seating footprints are checked separately by the oblique layout.
   if (obliqueAngle(a) || obliqueAngle(b) || p['arrangementMode'] == 'Oblique') {
@@ -336,6 +343,7 @@ Map<String, String> reservationPlacePreferences(Json group) =>
 List<Json> proximityPlaces(Json p, String id) =>
     proximityTargets(p).where((item) => item['id'] == id).toList();
 void prunePlacePreferences(Json p) {
+  pruneLayoutConfiguration(p);
   if (p['audienceSettings'] is Map &&
       !rows(p, 'items').any(
         (t) => t['id'] == p['audienceSettings']['scene'] && t['kind'] == 'zone',
@@ -463,7 +471,33 @@ String uid() =>
     '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(999999)}';
 double number(dynamic v, [double fallback = 0]) =>
     double.tryParse('$v'.replaceAll(',', '.')) ?? fallback;
-Json clone(Json v) => jsonDecode(jsonEncode(v)) as Json;
+
+/// Copy mutable containers while sharing immutable text, especially image data.
+Json clone(Json v) {
+  final active = Set<Object>.identity();
+  dynamic copy(dynamic value) {
+    if (value == null || value is String || value is bool) return value;
+    if (value is num && value.isFinite) return value;
+    if (value is! List && value is! Map) {
+      throw JsonUnsupportedObjectError(value);
+    }
+    if (!active.add(value as Object)) throw JsonCyclicError(value);
+    try {
+      if (value is List) return [for (final item in value) copy(item)];
+      final result = <String, dynamic>{};
+      for (final entry in (value as Map).entries) {
+        if (entry.key is! String) throw JsonUnsupportedObjectError(value);
+        result[entry.key as String] = copy(entry.value);
+      }
+      return result;
+    } finally {
+      active.remove(value);
+    }
+  }
+
+  return copy(v) as Json;
+}
+
 List<Json> rows(Json v, String key) => (v[key] as List).cast<Json>();
 
 Json newProject(String name) => {
@@ -629,7 +663,10 @@ int occupancy(Json p, String id) => rows(p, 'groups').fold(
           .fold<int>(0, (s, a) => s + (a['count'] as int)),
 );
 bool overlaps(Json a, Json b, [double margin = 0]) =>
-    isPlanAnnotation(a) || isPlanAnnotation(b)
+    isPlanAnnotation(a) ||
+        isPlanAnnotation(b) ||
+        isLayoutArea(a) ||
+        isLayoutArea(b)
     ? false
     : number(a['angle']) != 0 || number(b['angle']) != 0
     ? rotatedOverlap(a, b, margin)
@@ -1059,21 +1096,26 @@ Set<String> tableWallSides(Json p, Json table) {
 }
 
 Set<String> wallEdges(Json p, Json t) {
+  p = layoutContext(p, t);
   if (obliqueAngle(t)) return {};
   if (t['kind'] != 'table' || t['shape'] == 'cercle') return {};
   final room = p['room'];
+  final boundary = p['_layoutBounds'] as Map?;
+  final left = number(boundary?['x']), top = number(boundary?['y']);
+  final right = boundary == null
+      ? number(room['width'])
+      : left + number(boundary['w']);
+  final bottom = boundary == null
+      ? number(room['height'])
+      : top + number(boundary['h']);
   final allowed = tableWallSides(p, t);
   return allowed
       .where(
         (edge) => switch (edge) {
-          'left' => number(t['x']).abs() < .00001,
-          'right' =>
-            (number(t['x']) + number(t['w']) - number(room['width'])).abs() <
-                .00001,
-          'top' => number(t['y']).abs() < .00001,
-          _ =>
-            (number(t['y']) + number(t['h']) - number(room['height'])).abs() <
-                .00001,
+          'left' => (number(t['x']) - left).abs() < .00001,
+          'right' => (number(t['x']) + number(t['w']) - right).abs() < .00001,
+          'top' => (number(t['y']) - top).abs() < .00001,
+          _ => (number(t['y']) + number(t['h']) - bottom).abs() < .00001,
         },
       )
       .toSet();
@@ -1339,6 +1381,7 @@ bool fits(
   bool passages = true,
   PlanGeometry? geometry,
 }) {
+  p = layoutContext(p, a);
   if (a['kind'] == 'table' &&
       (number(a['angle']) != 0 || p['arrangementMode'] == 'Oblique')) {
     return obliqueTableFits(p, a, others);
@@ -1379,6 +1422,7 @@ bool fits(
 }
 
 bool wallClearanceFits(Json p, Json table) {
+  p = layoutContext(p, table);
   if (table['kind'] == 'table' &&
       (number(table['angle']) != 0 || p['arrangementMode'] == 'Oblique')) {
     return obliqueTableFits(p, table, []);
@@ -1493,6 +1537,7 @@ List<String> preparationNotes(Json p) => _preparationChecks(p).$2;
   final items = physicalPlanItems(p);
   final geo = PlanGeometry(p, items);
   result.addAll(parcoursWarnings(p));
+  result.addAll(layoutAreaWarnings(p));
   for (final g in rows(p, 'groups')) {
     final error = childChairReservationError(p, g);
     if (error != null) result.add('${g['name']} : $error');
@@ -2301,6 +2346,7 @@ AddResult addFurniture(
   List<Json> types, {
   bool all = false,
   int? requestedCount,
+  String? layoutDestination,
 }) {
   var placed = 0, remaining = 0;
   final items = rows(p, 'items');
@@ -2314,6 +2360,7 @@ AddResult addFurniture(
         ? available
         : min(available, max(0, requestedCount ?? 1));
     for (var n = 0; n < requested; n++) {
+      final other = type['shape'] == 'autre';
       final bench = type['shape'] == 'banc';
       final childChair = type['shape'] == 'chaise enfant';
       final chair = ['chaise', 'chaise enfant'].contains(type['shape']),
@@ -2324,7 +2371,9 @@ AddResult addFurniture(
           ? items.where((i) => i['kind'] == 'chair').length + 1
           : tables(p).length + 1;
       String label() =>
-          '${bench
+          '${other
+              ? 'M'
+              : bench
               ? 'Banc '
               : chair
               ? (childChair ? 'CE' : 'C')
@@ -2336,20 +2385,23 @@ AddResult addFurniture(
       }
       final item = {
         'id': uid(),
-        'kind': bench
+        'kind': other
+            ? 'other'
+            : bench
             ? 'bench'
             : chair
             ? 'chair'
             : pmr
             ? 'pmr'
             : 'table',
-        'usage':
-            type['usage'] ??
-            (bench || chair || pmr
-                ? furnitureUses.first
-                : eventAssignmentMode(p) == assignmentModes[1]
-                ? furnitureUses[1]
-                : furnitureUses.first),
+        'usage': other
+            ? 'Service'
+            : type['usage'] ??
+                  (bench || chair || pmr
+                      ? furnitureUses.first
+                      : eventAssignmentMode(p) == assignmentModes[1]
+                      ? furnitureUses[1]
+                      : furnitureUses.first),
         'type': type['id'],
         'label': label(),
         'shape': type['shape'],
@@ -2361,13 +2413,19 @@ AddResult addFurniture(
         'h': pmr
             ? max(number(type['h']), number(eventComfort(p)['pmrDepth']))
             : type['h'],
-        'capacity': chair || pmr ? 1 : type['capacity'],
+        'capacity': other
+            ? 0
+            : chair || pmr
+            ? 1
+            : type['capacity'],
         'fixed': false,
         'seating': type['seating'],
         'sides': type['sides'] ?? eventSeatingSides(p),
         'seatSide': type['seatSide'] ?? 'Bas',
       };
-      final positioned = findPosition(p, item, items);
+      final positioned = layoutDestination == null
+          ? findPosition(p, item, items)
+          : findPositionForLayout(p, item, items, layoutDestination);
       if (positioned == null) {
         remaining += requested - n;
         break;
@@ -2523,41 +2581,53 @@ int arrange(Json p) {
   return tables(result).where((t) => unplacedTable(result, t)).length;
 }
 
-void parkUnplacedTables(Json p) => _parkUnplacedTables(p);
+void parkUnplacedTables(Json p) {
+  final current = parcoursCurrent(p);
+  _parkUnplacedTables(p);
+  if (current) p['parcoursPlan']['signature'] = parcoursSignature(p);
+}
 
 void _parkUnplacedTables(Json p) {
-  final pending = tables(p)
-      .where(
-        (t) =>
-            t['unplacedByArrangement'] == true &&
-            t['fixed'] != true &&
-            t['capacity'] != 0,
-      )
-      .toList();
+  final pending =
+      tables(p)
+          .where(
+            (t) => t['unplacedByArrangement'] == true && t['fixed'] != true,
+          )
+          .toList()
+        ..sort(compareFurnitureNumbers);
+  final pendingIds = pending.map((t) => t['id']).toSet();
+  final occupied = <Json>[
+    for (final item in rows(p, 'items'))
+      if (!pendingIds.contains(item['id'])) furnitureAabb(item),
+  ];
   final width = number(p['room']['width']),
       height = number(p['room']['height']);
+  // Parking is a display shelf, so event aisle and seating gaps do not apply.
+  const gap = .25;
   var x = width + max(.6, eventTableGap(p)), y = .6, columnWidth = 0.0;
-  for (final table in pending) {
-    final w = number(table['w']), h = number(table['h']);
+  for (final item in pending) {
+    final bounds = furnitureAabb(item);
+    final w = number(bounds['w']), h = number(bounds['h']);
     if (y > .6 && y + h > height) {
-      x += columnWidth + max(.6, eventTableGap(p));
+      x += columnWidth + gap;
       y = .6;
       columnWidth = 0;
     }
-    var candidate = {...table, 'x': x, 'y': y};
-    while (rows(p, 'items').any(
-      (i) =>
-          i['id'] != table['id'] &&
-          !pending.contains(i) &&
-          overlaps(candidate, i, .3),
-    )) {
-      x += w + .6;
-      candidate = {...table, 'x': x, 'y': y};
+    var rectangle = <String, dynamic>{'x': x, 'y': y, 'w': w, 'h': h};
+    bool touches(Json other) =>
+        x < number(other['x']) + number(other['w']) + gap - .000001 &&
+        x + w + gap - .000001 > number(other['x']) &&
+        y < number(other['y']) + number(other['h']) + gap - .000001 &&
+        y + h + gap - .000001 > number(other['y']);
+    while (occupied.any(touches)) {
+      x += w + gap;
+      rectangle = {'x': x, 'y': y, 'w': w, 'h': h};
     }
-    table['x'] = x;
-    table['y'] = y;
+    item['x'] = number(item['x']) + x - number(bounds['x']);
+    item['y'] = number(item['y']) + y - number(bounds['y']);
+    occupied.add(rectangle);
     columnWidth = max(columnWidth, w);
-    y += h + max(.6, eventTableGap(p));
+    y += h + gap;
   }
 }
 
@@ -2709,6 +2779,7 @@ bool propagateFurniture(Json p, Json oldType, Json newType) {
         'banc' => 'bench',
         'chaise' || 'chaise enfant' => 'chair',
         'emplacement PMR' => 'pmr',
+        'autre' => 'other',
         _ => 'table',
       };
     }
@@ -2785,6 +2856,7 @@ List<Json> planPaintOrder(Json p) {
   final result = <Json>[
     ...rows(p, 'items').where((i) => i['kind'] == 'image'),
     ...rows(p, 'items').where((i) => i['kind'] == 'info'),
+    ...rows(p, 'items').where(isLayoutArea),
     for (final item in background)
       if (item['kind'] == 'zone') zones[zi++] else item,
     ...rows(p, 'items').where(isSeatingFurniture),
@@ -3686,6 +3758,7 @@ List<List<String>> parseCsv(String input) {
 }
 
 void validateProject(Json p) {
+  validateLayoutConfiguration(p);
   final layers = p['planLayerOrder'];
   if (layers != null &&
       (layers is! List ||
@@ -3860,9 +3933,14 @@ void validateProject(Json p) {
           'chaise',
           'chaise enfant',
           'emplacement PMR',
+          'autre',
         ].contains(t['shape']) ||
+        !number(t['w']).isFinite ||
+        !number(t['h']).isFinite ||
         number(t['w']) <= 0 ||
+        number(t['w']) > 200 ||
         number(t['h']) <= 0 ||
+        number(t['h']) > 200 ||
         t['capacity'] is! int ||
         t['capacity'] < 0 ||
         t['capacity'] > 100 ||
@@ -3876,8 +3954,12 @@ void validateProject(Json p) {
   }
   for (final r in rows(p, 'rooms')) {
     if (r['name'] is! String ||
+        !number(r['width']).isFinite ||
+        !number(r['height']).isFinite ||
         number(r['width']) <= 0 ||
-        number(r['height']) <= 0) {
+        number(r['height']) <= 0 ||
+        number(r['width']) > 200 ||
+        number(r['height']) > 200) {
       throw const FormatException('Salle mémorisée invalide');
     }
     roomPolygon(r);
@@ -3920,22 +4002,7 @@ void validateProject(Json p) {
       }
     }
     if (t['kind'] == 'image') {
-      try {
-        final data = t['imageData'];
-        if (data is! String || data.length > 16000000) {
-          throw const FormatException();
-        }
-        final bytes = base64Decode(data);
-        if (bytes.length < 8 ||
-            bytes[0] != 137 ||
-            bytes[1] != 80 ||
-            bytes[2] != 78 ||
-            bytes[3] != 71) {
-          throw const FormatException();
-        }
-      } catch (_) {
-        throw const FormatException('Image du plan invalide.');
-      }
+      validatePlanImage(t['imageData']);
     }
     if (isPlanAnnotation(t)) {
       if (t['annotationFill'] != null &&
@@ -3977,6 +4044,7 @@ void validateProject(Json p) {
           'chaise',
           'chaise enfant',
           'emplacement PMR',
+          'autre',
         ].contains(t['shape']) ||
         (number(t['x'], -1) < 0 &&
             !(obliqueAngle(t) && obliqueInsideRoom(p, t))) ||
@@ -3989,7 +4057,7 @@ void validateProject(Json p) {
         number(t['w']) <= 0 ||
         number(t['h']) <= 0 ||
         ![
-          'table',
+          ...furnitureKinds,
           'obstacle',
           'zone',
           'info',
@@ -3999,11 +4067,44 @@ void validateProject(Json p) {
           'entry',
           'exit',
           'door',
-          'bench',
-          'chair',
-          'pmr',
         ].contains(t['kind'])) {
       throw const FormatException('Objet du plan invalide');
+    }
+    if (t['layoutSettings'] != null &&
+        (t['kind'] != 'zone' ||
+            t['layoutSettings'] is! Map ||
+            ![
+              'Standard',
+              'Scène',
+              'Parcours',
+              'Oblique',
+            ].contains(t['layoutSettings']['mode']) ||
+            t['layoutSettings']['models'] is! List ||
+            (t['layoutSettings']['models'] as List).any((v) => v is! String) ||
+            (t['layoutSettings']['warnings'] != null &&
+                (t['layoutSettings']['warnings'] is! List ||
+                    (t['layoutSettings']['warnings'] as List).any(
+                      (w) => w is! String,
+                    ))))) {
+      throw const FormatException('Réglages de zone invalides.');
+    }
+    final zoneAudience = t['layoutSettings']?['audienceSettings'];
+    if (zoneAudience != null &&
+        (zoneAudience is! Map ||
+            !validAudienceAisleCount(zoneAudience['aisles']))) {
+      throw const FormatException(
+        'Nombre d’allées invalide dans la zone : choisir de 0 à 10.',
+      );
+    }
+    if (t['zoneExclusion'] != null &&
+        (t['kind'] != 'zone' || !['Oui', 'Non'].contains(t['zoneExclusion']))) {
+      throw const FormatException('Rôle de zone invalide.');
+    }
+    if (t['kind'] == 'other' &&
+        (t['capacity'] != 0 || furnitureUse(t) != 'Service')) {
+      throw const FormatException(
+        'Autre mobilier ne possède pas de places ni de stand.',
+      );
     }
     if (t['mainAisle'] != null &&
         (t['kind'] != 'zone' || !['Oui', 'Non'].contains(t['mainAisle']))) {

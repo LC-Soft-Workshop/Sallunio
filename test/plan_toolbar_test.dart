@@ -249,4 +249,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+  testWidgets('A rotated table follows the pointer at 125 percent zoom', (
+    tester,
+  ) async {
+    desktop(tester);
+    final store = SnapshotStore();
+    store.saved['items'] = [table('a', 4, 4)..['angle'] = 35.0];
+    store.saved['groups'] = [];
+    await tester.pumpWidget(Tableo(store: store));
+    await tester.pumpAndSettle();
+    await clickTool(tester, 'magnet');
+    await tester.tap(find.byKey(const ValueKey('plan-zoom-in')));
+    await tester.pumpAndSettle();
+    final item = find.byKey(const ValueKey('plan-item-a'));
+    final start = tester.getCenter(item);
+    final pixelsPerMetre = tester.getSize(item).width / 1.8 * 1.25;
+    final gesture = await tester.startGesture(start);
+    await gesture.moveBy(const Offset(32, 16));
+    await tester.pump();
+    await gesture.moveBy(const Offset(13, 9));
+    await tester.pump();
+    final position = tester.getCenter(item);
+    expect(position.dx - start.dx, closeTo(45, .1));
+    expect(position.dy - start.dy, closeTo(25, .1));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    final moved = tables(store.saved).single;
+    expect(number(moved['x']), closeTo(4 + 45 / pixelsPerMetre, .0001));
+    expect(number(moved['y']), closeTo(4 + 25 / pixelsPerMetre, .0001));
+  });
 }

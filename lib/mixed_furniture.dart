@@ -15,8 +15,8 @@ String eventAssignmentMode(Json p) =>
         : assignmentModes.first);
 String furnitureUse(Json t) =>
     t['capacity'] == 0 ? 'Service' : t['usage'] ?? 'Places assises';
-bool isSeatingFurniture(Json t) =>
-    ['table', 'chair', 'bench', 'pmr'].contains(t['kind']);
+const furnitureKinds = ['table', 'chair', 'bench', 'pmr', 'other'];
+bool isSeatingFurniture(Json t) => furnitureKinds.contains(t['kind']);
 bool isStandBooking(Json g) => g['bookingKind'] == assignmentModes[1];
 bool freeSeating(Json p) => p['seatingAssignment'] == 'Libre';
 int childChairStock(Json p) => rows(p, 'types')
@@ -475,6 +475,11 @@ void changeFurnitureUsage(Json p, Set<String> ids, String usage) {
     throw const FormatException('Usage inconnu');
   }
   for (final t in tables(p).where((t) => ids.contains(t['id']))) {
+    if (t['kind'] == 'other' && usage != 'Service') {
+      throw const FormatException(
+        'Autre mobilier reste sans places ni réservation.',
+      );
+    }
     if (t['kind'] != 'table' && usage == furnitureUses[1]) {
       throw const FormatException('Un stand nécessite une table.');
     }
@@ -510,7 +515,12 @@ List<Point<double>> furnitureCorners(Json t, [double padding = 0]) {
 }
 
 bool rotatedOverlap(Json a, Json b, [double padding = 0]) {
-  if (isPlanAnnotation(a) || isPlanAnnotation(b)) return false;
+  if (isPlanAnnotation(a) ||
+      isPlanAnnotation(b) ||
+      isLayoutArea(a) ||
+      isLayoutArea(b)) {
+    return false;
+  }
   final aa = furnitureCorners(a, padding), bb = furnitureCorners(b);
   for (final polygon in [aa, bb]) {
     for (var i = 0; i < 4; i++) {
@@ -527,16 +537,31 @@ bool rotatedOverlap(Json a, Json b, [double padding = 0]) {
   return true;
 }
 
+Map<String, double> audienceWallInsets(Json p, {required bool allowSupport}) {
+  final local = p['_audienceWallInsets'] as Map?;
+  final allowed = allowSupport ? wallSides(p) : const <String>{};
+  final gap = number(eventComfort(p)['wallGap']);
+  return {
+    for (final edge in ['left', 'top', 'right', 'bottom'])
+      edge: local != null
+          ? number(local[edge])
+          : (allowed.contains(edge) ? 0.0 : gap),
+  };
+}
+
 bool audienceFits(Json p, Json t, List<Json> others) {
   final corners = furnitureCorners(t);
-  final wall = number(eventComfort(p)['wallGap']);
+  final insets = audienceWallInsets(
+    p,
+    allowSupport: t['audienceLayout'] == true,
+  );
   final room = p['room'] as Json;
   if (corners.any(
     (v) =>
-        v.x < wall - .000001 ||
-        v.y < wall - .000001 ||
-        v.x > number(room['width']) - wall + .000001 ||
-        v.y > number(room['height']) - wall + .000001,
+        v.x < insets['left']! - .000001 ||
+        v.y < insets['top']! - .000001 ||
+        v.x > number(room['width']) - insets['right']! + .000001 ||
+        v.y > number(room['height']) - insets['bottom']! + .000001,
   )) {
     return false;
   }
@@ -559,6 +584,9 @@ bool audienceFits(Json p, Json t, List<Json> others) {
 }
 
 /// Positions only furniture. Reservation proximity is applied by allocation.
+bool validAudienceAisleCount(dynamic value) =>
+    value == null || value is int && value >= 0 && value <= 10;
+
 int arrangeAudience(Json p, Json settings) {
   final scene = rows(
     p,
@@ -594,8 +622,28 @@ int arrangeAudience(Json p, Json settings) {
     _ => pi / 2,
   };
   final vertical = side == 'Haut' || side == 'Bas';
-  final usable =
-      (vertical ? number(room['width']) : number(room['height'])) - 2 * wall;
+  final arc = settings['layout'] == audienceLayouts[2];
+  final fan = settings['layout'] == audienceLayouts[1];
+  final straight = !arc && !fan;
+  if (!validAudienceAisleCount(settings['aisles'])) {
+    throw const FormatException('Choisir de 0 à 10 allées intérieures.');
+  }
+  final aisleCount = settings['aisles'] as int? ?? (fan ? 2 : 1);
+  bool inAisle(double position, double span, double width) => List.generate(
+    aisleCount,
+    (i) => -span / 2 + span * (i + 1) / (aisleCount + 1),
+  ).any((center) => (position - center).abs() < (aisle + width) / 2);
+  final insets = audienceWallInsets(p, allowSupport: true);
+  final crossSize = number(room[vertical ? 'width' : 'height']);
+  final crossStart = insets[vertical ? 'left' : 'top']!;
+  final crossEnd = crossSize - insets[vertical ? 'right' : 'bottom']!;
+  final usable = straight ? crossEnd - crossStart : crossSize - 2 * wall;
+  // Straight rows span the seating area. The stage fixes their facing and
+  // front setback, even when its centre is outside the seating area's axis.
+  final crossCenter = (crossStart + crossEnd) / 2;
+  final rowCenter = straight
+      ? (vertical ? Point(crossCenter, center.y) : Point(center.x, crossCenter))
+      : center;
   final maxDepth = targets.isEmpty
       ? .5
       : targets.map((t) => number(t['h'])).reduce(max);
@@ -603,14 +651,27 @@ int arrangeAudience(Json p, Json settings) {
       number(comfort['sceneGap'], 1.5) +
       (vertical ? number(scene['h']) : number(scene['w'])) / 2 +
       maxDepth / 2;
-  final limit = (vertical ? number(room['height']) : number(room['width']));
-  final maxRows = max(1, (limit / (maxDepth + rowGap)).ceil());
+  final limit = number(room[vertical ? 'height' : 'width']);
+  final pitch = maxDepth + rowGap;
+  var firstRow = first;
+  var maxRows = max(1, (limit / pitch).ceil());
+  if (straight) {
+    final depthStart = insets[vertical ? 'top' : 'left']!;
+    final depthEnd = limit - insets[vertical ? 'bottom' : 'right']!;
+    final depthOrigin = vertical ? center.y : center.x;
+    final backwards = side == 'Haut' || side == 'Gauche';
+    final near = backwards ? depthOrigin - depthEnd : depthStart - depthOrigin;
+    final far = backwards ? depthOrigin - depthStart : depthEnd - depthOrigin;
+    firstRow = max(first, near + maxDepth / 2);
+    maxRows = max(
+      0,
+      ((far - maxDepth / 2 - firstRow + .000001) / pitch).floor() + 1,
+    );
+  }
   final maxWidth = targets.isEmpty
       ? .5
       : targets.map((t) => number(t['w'])).reduce(max);
   var outside = 0, row = 0, cursor = -usable / 2;
-  final arc = settings['layout'] == audienceLayouts[2];
-  final fan = settings['layout'] == audienceLayouts[1];
   final fanAngle =
       max(
         number(settings['leftAngle'], 45),
@@ -627,12 +688,18 @@ int arrangeAudience(Json p, Json settings) {
   });
   for (final t in targets) {
     final savedCursor = cursor;
-    if (t['kind'] == 'pmr' && !arc) cursor = -aisle / 2 - number(t['w']) - gap;
+    if (t['kind'] == 'pmr' && !arc && aisleCount > 0) {
+      cursor =
+          -usable / 2 +
+          usable / (aisleCount + 1) -
+          aisle / 2 -
+          number(t['w']) -
+          gap;
+    }
     final width = number(t['w']);
     var found = false;
     while (row < maxRows) {
-      var radius =
-          first + row * (maxDepth + rowGap) / (fan ? cos(fanAngle) : 1);
+      var radius = firstRow + row * pitch / (fan ? cos(fanAngle) : 1);
       double along, bearing;
       if (arc) {
         final step = 2 * asin(((width + gap) / (2 * radius)).clamp(0.0, .95));
@@ -647,7 +714,7 @@ int arrangeAudience(Json p, Json settings) {
         along = 0;
         angular += step;
         // Central main aisle: no chair in the reserved angular interval.
-        if ((deviation * radius).abs() < aisle / 2 + width / 2) continue;
+        if (inAisle(deviation * radius, 2 * half * radius, width)) continue;
       } else {
         if (cursor + width > usable / 2) {
           row++;
@@ -664,19 +731,17 @@ int arrangeAudience(Json p, Json settings) {
             : 0.0;
         bearing = direction + tilt;
         cursor += max(width, maxWidth) + gap;
-        if (fan
-            ? (along.abs() - usable / 6).abs() < aisle / 2 + width / 2
-            : along.abs() < aisle / 2 + width / 2) {
+        if (inAisle(along, usable, width)) {
           continue;
         }
         if (fan) radius -= max(0, along.abs() - usable / 6) * tan(tilt.abs());
       }
       final cx = arc
           ? center.x + radius * cos(bearing)
-          : center.x + radius * cos(direction) - along * sin(direction);
+          : rowCenter.x + radius * cos(direction) - along * sin(direction);
       final cy = arc
           ? center.y + radius * sin(bearing)
-          : center.y + radius * sin(direction) + along * cos(direction);
+          : rowCenter.y + radius * sin(direction) + along * cos(direction);
       final proposal = {
         ...t,
         'x': cx - width / 2,
@@ -693,7 +758,7 @@ int arrangeAudience(Json p, Json settings) {
         t.remove('unplacedByArrangement');
         placed.add(t);
         found = true;
-        if (t['kind'] == 'pmr' && !arc) cursor = savedCursor;
+        if (t['kind'] == 'pmr' && !arc && aisleCount > 0) cursor = savedCursor;
         break;
       }
     }
@@ -715,6 +780,8 @@ void validateMixedFurniture(Json p) {
   if (p['audienceSettings'] != null) {
     final a = p['audienceSettings'];
     if (a is! Map ||
+        (a['aisles'] != null &&
+            (a['aisles'] is! int || a['aisles'] < 0 || a['aisles'] > 10)) ||
         !audienceLayouts.contains(a['layout']) ||
         !seatingSideNames.contains(a['side']) ||
         !rows(
@@ -924,14 +991,15 @@ String furnitureShortLabel(Json t) {
   return match == null ? label : 'C${match.group(1)}';
 }
 
-String furniturePlanLabel(Json p, Json t) {
+String furniturePlanLabel(Json p, Json t, [PlanGeometry? geometry]) {
+  if (t['kind'] == 'other') return '${t['label']}';
   if (t['kind'] == 'chair') return furnitureShortLabel(t);
   if (furnitureUse(t) == furnitureUses[1]) {
     final names = standPortions(p, t['id']).map((a) => a['name']).toSet();
     return '${t['label']}\n${names.isEmpty ? 'Stand libre' : names.join(' / ')}';
   }
   if (furnitureUse(t) == 'Service') return '${t['label']}\nService';
-  return '${t['label']}\n${occupancy(p, t['id'])}/${effectiveCapacity(p, t)}${unplacedTable(p, t) ? '\nNon placée' : ''}';
+  return '${t['label']}\n${occupancy(p, t['id'])}/${effectiveCapacity(p, t, geometry)}${unplacedTable(p, t) ? '\nNon placée' : ''}';
 }
 
 String standSummaryLabel(Json p) {
@@ -939,8 +1007,10 @@ String standSummaryLabel(Json p) {
   return 'Stands : ${s['assignedTables']}/${s['requestedTables']} tables attribuées • ${number(s['assignedMetres']).toStringAsFixed(2)}/${number(s['requestedMetres']).toStringAsFixed(2)} m livrés.';
 }
 
-int usableSeatCapacity(Json p, Json t) =>
-    max(0, effectiveCapacity(p, t) - (t['blockedSlots'] as List? ?? []).length);
+int usableSeatCapacity(Json p, Json t, [PlanGeometry? geometry]) => max(
+  0,
+  effectiveCapacity(p, t, geometry) - (t['blockedSlots'] as List? ?? []).length,
+);
 
 void rebuildSeatAllocations(Json p) {
   for (final g in rows(p, 'groups').where((g) => !isStandBooking(g))) {
@@ -1042,6 +1112,7 @@ String furnitureTooltip(Json p, Json t, [PlanGeometry? geometry]) {
     'bench' => 'Banc',
     'pmr' => 'Emplacement PMR',
     'table' => 'Table',
+    'other' => 'Autre mobilier',
     _ => objectLabels[t['kind']] ?? 'Objet',
   };
   final lines = <String>[
@@ -1052,7 +1123,7 @@ String furnitureTooltip(Json p, Json t, [PlanGeometry? geometry]) {
     if (t['fixed'] == true) 'Position fixée',
     if (unplacedTable(p, t)) 'Hors salle — non placé',
   ];
-  if (isSeatingFurniture(t)) {
+  if (isSeatingFurniture(t) && t['kind'] != 'other') {
     lines.add('Usage : ${furnitureUse(t)}');
     if (furnitureUse(t) == furnitureUses[1]) {
       final portions = standPortions(p, t['id']);

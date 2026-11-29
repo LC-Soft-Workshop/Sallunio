@@ -1,10 +1,18 @@
 part of 'main.dart';
 
 extension _MixedFurnitureEditors on _HomeState {
-  Future<void> obliqueDisposition() async {
+  Future<void> obliqueDisposition({Json? selection}) async {
     if (arranging || planReadOnly) return;
-    final zones = rows(p!, 'items').where((i) => i['kind'] == 'zone').toList();
-    final saved = p!['obliqueSettings'] as Map? ?? {};
+    final zones = rows(
+      p!,
+      'items',
+    ).where((i) => i['kind'] == 'zone' && !isLayoutArea(i)).toList();
+    final saved =
+        layoutSavedSettings(p!, selection)['obliqueSettings'] as Map? ?? {};
+    var scope = selection?['area'] as String? ?? '';
+    var models =
+        (selection?['models'] as List?)?.cast<String>().toSet() ??
+        layoutModelsForMode(p!, scope, 'Oblique');
     final v = await form(
       'Disposition des tables en oblique',
       {
@@ -12,14 +20,18 @@ extension _MixedFurnitureEditors on _HomeState {
         'angle': saved['angle'] ?? 45,
         'reference': saved['reference'] ?? '',
         'side': saved['side'] ?? 'Bas',
-        'wall': saved['wall'] ?? p!['wallSupport'] ?? 'Aucun',
+        'wall':
+            selection?['wallSupport'] ??
+            saved['wall'] ??
+            p!['wallSupport'] ??
+            'Aucun',
       },
       {
         'layout': 'Disposition des blocs',
         'angle': 'Inclinaison des tables (degrés)',
         'reference': 'Zone de référence (facultative)',
         'side': 'Côté à aménager par rapport à la zone',
-        'wall': 'Appui au mur autorisé',
+        'wall': 'Appui sur les limites du périmètre',
       },
       choices: {
         'layout': obliqueLayouts,
@@ -28,18 +40,56 @@ extension _MixedFurnitureEditors on _HomeState {
         'wall': wallModes,
       },
       choiceLabels: {
+        for (final value in wallModes) value: supportChoiceLabel(value),
         '': 'Sans zone — utiliser la salle',
         for (final z in zones) z['id'] as String: proximityTargetName(z),
       },
       numeric: {'angle'},
-      extraContent: const Text(
-        'Angle de 0 à 75°. Les assises, les allées et la distance à la zone se règlent dans Confort. '
-        'Les tables fixées et de service sont conservées. Un appui oblique peut supprimer les places bloquées par le mur. '
-        'Les tables incompatibles sont signalées sans modifier leurs dimensions.',
+      validate: (values) =>
+          number(values['angle']) < 0 || number(values['angle']) > 75
+          ? 'Inclinaison : choisir un angle de 0 à 75 degrés.'
+          : null,
+      extraContent: StatefulBuilder(
+        builder: (c, update) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            layoutSelectionControls(
+              scope,
+              models,
+              (area, selected) => update(() {
+                final changedScope = scope != area;
+                scope = area;
+                models = selected
+                    .where(
+                      (key) => tables(p!).any(
+                        (t) =>
+                            layoutModelKey(t) == key &&
+                            ['table', 'other'].contains(t['kind']),
+                      ),
+                    )
+                    .toSet();
+                if (changedScope && models.isEmpty) {
+                  models = layoutModelsForMode(p!, scope, 'Oblique');
+                }
+              }),
+              expanded: true,
+            ),
+            const Text(
+              'Angle de 0 à 75°. Les assises, les allées et la distance à la zone se règlent dans Confort. '
+              'Les tables fixées et de service sont conservées. Un appui oblique peut supprimer les places bloquées par le mur. '
+              'Les tables incompatibles sont signalées sans modifier leurs dimensions.',
+            ),
+          ],
+        ),
       ),
     );
     if (v == null || !mounted) return;
     final draft = clone(p!);
+    draft['layoutSelection'] = {
+      ...?selection,
+      'area': scope,
+      'models': models.toList(),
+    };
     try {
       validateObliqueSettings(draft, v);
     } catch (e) {
@@ -163,7 +213,7 @@ extension _MixedFurnitureEditors on _HomeState {
       change(apply);
     } else {
       apply();
-      await widget.store.save(event);
+      await saveSnapshot(clone(event));
     }
     toast(
       'Réglages enregistrés. Les pièces et réservations existantes conservent leur usage.',
@@ -484,19 +534,30 @@ extension _MixedFurnitureEditors on _HomeState {
     });
   }
 
-  Future<void> audienceDisposition() async {
+  Future<void> audienceDisposition({Json? selection}) async {
     if (arranging) return;
-    final zones = rows(p!, 'items').where((t) => t['kind'] == 'zone').toList();
+    final zones = rows(
+      p!,
+      'items',
+    ).where((t) => t['kind'] == 'zone' && !isLayoutArea(t)).toList();
     if (zones.isEmpty) {
       toast('Créer une zone pour représenter la scène.');
       return;
     }
-    final settings = p!['audienceSettings'] as Map? ?? {};
+    final settings =
+        layoutSavedSettings(p!, selection)['audienceSettings'] as Map? ?? {};
     final v = await form(
       'Disposition des sièges face à la scène',
       {
         'scene': settings['scene'] ?? zones.first['id'],
+        '_wall':
+            selection?['wallSupport'] ??
+            layoutSavedSettings(p!, selection)['wallSupport'] ??
+            p!['wallSupport'] ??
+            'Aucun',
         'layout': settings['layout'] ?? audienceLayouts.first,
+        'aisles':
+            '${settings['aisles'] ?? (settings['layout'] == audienceLayouts[1] ? 2 : 1)}',
         'side': settings['side'] ?? 'Bas',
         'leftAngle': settings['leftAngle'] ?? 45,
         'rightAngle': settings['rightAngle'] ?? 45,
@@ -505,7 +566,9 @@ extension _MixedFurnitureEditors on _HomeState {
       },
       {
         'scene': 'Zone scène',
+        '_wall': 'Appui sur les limites du périmètre',
         'layout': 'Mode de déploiement',
+        'aisles': 'Nombre d’allées intérieures',
         'side': 'Côté public par rapport à la scène',
         'leftAngle': 'Angle du bloc gauche (degrés)',
         'rightAngle': 'Angle du bloc droit (degrés)',
@@ -524,19 +587,31 @@ extension _MixedFurnitureEditors on _HomeState {
               ? values['layout'] == audienceLayouts[2]
               : values['layout'] == audienceLayouts[1]),
       extraContent: const Text(
-        'Les distances devant la scène, entre les rangées et entre les sièges se règlent dans Confort de l’événement.',
+        '0 allée : rangées continues, sans séparation intérieure imposée. Les passages entre les rangées restent conservés. La largeur des allées et les autres distances se règlent dans Confort de l’événement.',
       ),
       choiceLabels: {
+        for (final value in wallModes) value: supportChoiceLabel(value),
         for (final z in zones) z['id'] as String: proximityTargetName(z),
       },
       choices: {
+        '_wall': wallModes,
         'scene': zones.map((z) => z['id'] as String).toList(),
         'layout': audienceLayouts,
+        'aisles': List.generate(11, (i) => '$i'),
         'side': seatingSideNames,
       },
       numeric: {'leftAngle', 'rightAngle', 'opening', 'fanClearanceAngle'},
+      validate: (values) =>
+          ['leftAngle', 'rightAngle', 'fanClearanceAngle'].any(
+                (key) => number(values[key]) < 0 || number(values[key]) > 75,
+              ) ||
+              number(values['opening']) < 10 ||
+              number(values['opening']) > 160
+          ? 'Angles : 0 à 75° ; ouverture : 10 à 160°.'
+          : null,
     );
     if (v == null) return;
+    v['aisles'] = int.parse(v['aisles'] as String);
     if ([
           'leftAngle',
           'rightAngle',
@@ -550,15 +625,28 @@ extension _MixedFurnitureEditors on _HomeState {
     refreshMixed(() => arranging = true);
     await Future<void>.delayed(const Duration(milliseconds: 30));
     try {
-      var outside = 0;
+      final draft = clone(p!);
+      if (selection != null) draft['layoutSelection'] = selection;
+      draft['wallSupport'] = v.remove('_wall');
+      if (draft['layoutSelection'] is Map) {
+        draft['layoutSelection']['wallSupport'] = draft['wallSupport'];
+      }
+      draft['audienceSettings'] = v;
+      draft['arrangementMode'] = 'Scène';
+      final result = await (widget.arrangementRunner ?? arrangeInBackground)(
+        draft,
+      );
+      if (!mounted) return;
+      final outside = number(result['layoutUnplacedCount']).toInt();
       change(() {
-        outside = arrangeAudience(p!, v);
-        p!['arrangementMode'] = 'Scène';
+        p!.clear();
+        p!.addAll(result);
       });
       toast(
         outside == 0
             ? 'Sièges disposés. Espacements réglés dans Confort.'
             : '$outside pièces hors salle : espace insuffisant.',
+        details: arrangementDetails,
       );
     } catch (e) {
       toast('$e');

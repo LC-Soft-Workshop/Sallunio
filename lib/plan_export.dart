@@ -75,7 +75,7 @@ String planSvg(
   if (includeRoute &&
       tablesOnly != true &&
       p['showParcours'] != false &&
-      parcoursCurrent(p)) {
+      parcoursPaths(p).isNotEmpty) {
     for (final arrow in parcoursArrows(p)) {
       svg.write(
         '<polyline points="${arrow.map((v) => '${v.x * unit},${v.y * unit}').join(' ')}" fill="none" stroke="#1565c0" stroke-width="3"/>',

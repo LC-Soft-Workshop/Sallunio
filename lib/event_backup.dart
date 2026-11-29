@@ -9,6 +9,11 @@ Json eventBackup(List<Json> events) => {
 };
 
 List<Json> readEventBackup(String text) {
+  if (text.length > 128 * 1024 * 1024) {
+    throw const FormatException(
+      'Sauvegarde trop volumineuse (128 Mo maximum).',
+    );
+  }
   final decoded = jsonDecode(text);
   if (decoded is! Map<String, dynamic>) {
     throw const FormatException('Fichier Sallunio invalide.');
@@ -25,6 +30,38 @@ List<Json> readEventBackup(String text) {
   if (source.isEmpty) {
     throw const FormatException(
       'Cette sauvegarde ne contient aucun événement.',
+    );
+  }
+  if (source.length > 1000) {
+    throw const FormatException(
+      'Importer au maximum 1000 événements à la fois.',
+    );
+  }
+  var objects = 0, images = 0;
+  for (final value in source) {
+    if (value is! Map) continue;
+    for (final key in ['items', 'types', 'groups', 'rooms', 'history']) {
+      final entries = value[key];
+      if (entries is List) {
+        objects += entries.length;
+        if (entries.length > 20000 || objects > 100000) {
+          throw const FormatException(
+            'Sauvegarde trop chargée. Importer moins d’événements à la fois.',
+          );
+        }
+        if (key == 'items') {
+          for (final item in entries.whereType<Map>()) {
+            if (item['imageData'] is String) {
+              images += (item['imageData'] as String).length;
+            }
+          }
+        }
+      }
+    }
+  }
+  if (images > 64 * 1024 * 1024) {
+    throw const FormatException(
+      'Les images dépassent 64 Mo. Réduire les images ou importer moins d’événements à la fois.',
     );
   }
   return source.map((value) {
@@ -44,6 +81,7 @@ Json injectEventBackup(
   required bool furniture,
   required bool reservations,
 }) {
+  requireEditable(target, plan: furniture);
   if (!furniture && !reservations) {
     throw const FormatException('Choisir le mobilier et/ou les réservations.');
   }
@@ -58,10 +96,7 @@ Json injectEventBackup(
         typeIds[type['id']] = copy['id'] = uid();
         rows(result, 'types').add(copy);
       }
-      for (final item in rows(source, 'items').where(
-        (item) =>
-            ['table', 'bench', 'banc', 'chair', 'pmr'].contains(item['kind']),
-      )) {
+      for (final item in rows(source, 'items').where(isSeatingFurniture)) {
         final copy = clone(item);
         itemIds[item['id']] = copy['id'] = uid();
         if (copy['type'] != null) copy['type'] = typeIds[copy['type']];

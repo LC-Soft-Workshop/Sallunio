@@ -312,12 +312,16 @@ extension _PlanAnnotations on _HomeState {
   Iterable<Widget> annotationPlanWidgets(
     double scale, {
     required bool foreground,
+    Json? only,
   }) sync* {
-    for (final item in rows(p!, 'items').where(
-      (i) => foreground
-          ? ['text', 'arrow'].contains(i['kind'])
-          : ['image', 'info'].contains(i['kind']),
-    )) {
+    for (final item
+        in only != null
+            ? [only]
+            : rows(p!, 'items').where(
+                (i) => foreground
+                    ? ['text', 'arrow'].contains(i['kind'])
+                    : ['image', 'info'].contains(i['kind']),
+              )) {
       final info = item['kind'] == 'info';
       final editable = !planReadOnly && item['fixed'] != true;
       final chosen = selectedPlanIds().contains(item['id']);
@@ -333,24 +337,60 @@ extension _PlanAnnotations on _HomeState {
           additive: HardwareKeyboard.instance.isControlPressed,
         ),
         onSecondaryTapDown: (d) => planContextMenu(d.globalPosition, item),
-        onDoubleTap: () => item['kind'] == 'image'
-            ? imageEditor(item)
-            : annotationEditor(item['kind'], item),
-        onPanStart: editable ? (_) => annotationDragStart(item) : null,
-        onPanUpdate: editable
-            ? (d) => refreshMixed(() {
-                if (label && info) {
-                  item['labelDx'] =
-                      number(item['labelDx']) + d.delta.dx / scale;
-                  item['labelDy'] =
-                      number(item['labelDy']) + d.delta.dy / scale;
-                } else {
-                  item['x'] = max(0.0, number(item['x']) + d.delta.dx / scale);
-                  item['y'] = max(0.0, number(item['y']) + d.delta.dy / scale);
+        onDoubleTap: planReadOnly ? null : () => itemEdit(item),
+        onPanStart: editable
+            ? (d) {
+                if (!(label && info)) {
+                  startSelectionDrag(item, d.globalPosition);
+                  return;
                 }
-              })
+                annotationDragStart(item);
+                dragUsesLiveGeometry = false;
+                dragOrigins
+                  ..clear()
+                  ..[item['id']] = clone(item);
+                dragPointerOrigin = d.globalPosition;
+                dragAnnotationLabel = label && info;
+                dragPreview.value = Offset.zero;
+              }
             : null,
-        onPanEnd: editable ? (_) => persist() : null,
+        onPanUpdate: editable
+            ? (d) {
+                if (!(label && info)) {
+                  if (!dragBlocked) {
+                    movePlanDrag(planDragDelta(d.globalPosition));
+                  }
+                  return;
+                }
+                final delta = planDragDelta(d.globalPosition);
+                dragPreview.value = dragAnnotationLabel
+                    ? delta
+                    : Offset(
+                        max(-number(item['x']), delta.dx),
+                        max(-number(item['y']), delta.dy),
+                      );
+              }
+            : null,
+        onPanEnd: editable
+            ? (_) {
+                if (!(label && info)) {
+                  finishSelectionDrag();
+                  return;
+                }
+                final delta = dragPreview.value;
+                refreshMixed(() {
+                  final x = dragAnnotationLabel ? 'labelDx' : 'x';
+                  final y = dragAnnotationLabel ? 'labelDy' : 'y';
+                  item[x] = number(item[x]) + delta.dx;
+                  item[y] = number(item[y]) + delta.dy;
+                  clearDragPreview();
+                });
+                persist();
+              }
+            : null,
+        onPanCancel: editable
+            ? (label && info ? clearDragPreview : cancelPlanDrag)
+            : null,
         child: child,
       );
       final image = item['kind'] == 'image', arrow = item['kind'] == 'arrow';
@@ -459,28 +499,28 @@ extension _PlanAnnotations on _HomeState {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 dragStartBehavior: DragStartBehavior.down,
-                onPanStart: (_) {
-                  checkpoint();
-                  resizeOrigin = {...item};
-                  resizeDx = resizeDy = 0;
-                },
-                onPanUpdate: (d) => refreshMixed(() {
-                  final dx = d.delta.dx / scale, dy = d.delta.dy / scale;
-                  resizeDx += dx;
-                  resizeDy += dy;
-                  if (resizeOrigin != null) {
-                    resizeRotatedBox(
-                      item,
-                      resizeOrigin!,
-                      resizeDx,
-                      resizeDy,
-                      corner.$1,
-                      corner.$2,
-                      preserveAspect: HardwareKeyboard.instance.isShiftPressed,
-                    );
+                onPanStart: (d) =>
+                    startPlanResize(item, d.globalPosition, scale),
+                onPanUpdate: (d) {
+                  final origin = resizeOrigin;
+                  if (origin == null || planReadOnly) return;
+                  final delta =
+                      planPointer(d.globalPosition, scale) -
+                      resizePointerOrigin;
+                  if (resizeRotatedBox(
+                    item,
+                    origin,
+                    delta.dx,
+                    delta.dy,
+                    corner.$1,
+                    corner.$2,
+                    preserveAspect: HardwareKeyboard.instance.isShiftPressed,
+                  )) {
+                    geometryPreview.value++;
                   }
-                }),
-                onPanEnd: (_) => persist(),
+                },
+                onPanEnd: (_) => finishPlanResize(),
+                onPanCancel: finishPlanResize,
                 child: Container(
                   width: 16,
                   height: 16,

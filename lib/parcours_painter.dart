@@ -8,7 +8,7 @@ import 'parcours.dart';
 class ParcoursPainter extends CustomPainter {
   ParcoursPainter(this.project, this.scale, {required this.dark})
     : paths = parcoursPaths(project, allowStale: true),
-      stale = !parcoursCurrent(project);
+      stale = !parcoursCurrent(project) && !layoutRoutesCurrent(project);
   final Json project;
   final double scale;
   final bool dark;
@@ -20,13 +20,19 @@ class ParcoursPainter extends CustomPainter {
       ..color = dark ? const Color(0xff8bd5ff) : const Color(0xff1565c0)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
+    final currentPaths = parcoursPaths(project);
     for (final route in paths) {
       if (route.isEmpty) continue;
       final path = Path()..moveTo(route.first.x * scale, route.first.y * scale);
       for (final point in route.skip(1)) {
         path.lineTo(point.x * scale, point.y * scale);
       }
-      if (stale) {
+      final current = currentPaths.any(
+        (r) =>
+            r.length == route.length &&
+            List.generate(r.length, (i) => r[i] == route[i]).every((v) => v),
+      );
+      if (!current) {
         for (final metric in path.computeMetrics()) {
           for (double offset = 0; offset < metric.length; offset += 12) {
             canvas.drawPath(
@@ -39,7 +45,6 @@ class ParcoursPainter extends CustomPainter {
         canvas.drawPath(path, paint);
       }
     }
-    if (!parcoursCurrent(project)) return;
     for (final arrow in parcoursArrows(project)) {
       canvas.drawPath(
         Path()
@@ -49,6 +54,7 @@ class ParcoursPainter extends CustomPainter {
         paint,
       );
     }
+    if (!parcoursCurrent(project)) return;
     for (final service in project['parcoursPlan']['services'] as List? ?? []) {
       final zones = rows(
         project,

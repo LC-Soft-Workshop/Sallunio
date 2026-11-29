@@ -64,6 +64,7 @@ Map<String, String> availablePlanFilters(Json p) {
     'chair': 'Chaises',
     'bench': 'Bancs',
     'pmr': 'Emplacements PMR',
+    'other': 'Autres mobiliers',
   };
   final single = kinds.length == 1 ? names[kinds.single] : null;
   return {

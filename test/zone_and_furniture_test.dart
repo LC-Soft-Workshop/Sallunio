@@ -33,6 +33,9 @@ void main() {
         await tester.pumpAndSettle();
         final handle = find.byKey(ValueKey('resize-$id-bottom-right'));
         expect(handle, findsOneWidget);
+        final sidebar = find.byKey(const ValueKey('plan-sidebar'));
+        final beforeDrag = tester.widget(sidebar);
+        final start = tester.getCenter(handle);
         final gesture = await tester.startGesture(tester.getCenter(handle));
         await gesture.moveBy(const Offset(25, 25));
         await tester.pump();
@@ -42,6 +45,8 @@ void main() {
         await tester.pump();
         await gesture.moveBy(const Offset(20, 10));
         await tester.pump();
+        expect(tester.widget(sidebar), same(beforeDrag));
+        expect(tester.getCenter(handle).dx, greaterThan(start.dx));
         await gesture.up();
         await tester.pumpAndSettle();
         final saved = rows(

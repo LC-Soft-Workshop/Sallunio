@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import 'domain.dart';
 import 'plan_export.dart';
+import 'atomic_file.dart';
 
 String newPdfPath(String directory) =>
     '$directory${Platform.pathSeparator}plan-sallunio-${DateTime.now().toIso8601String().replaceAll(RegExp(r'[:.]'), '-')}-${uid().split('-').last}.pdf';
@@ -1039,7 +1040,7 @@ Future<void> exportPdf(
   final output = overwriteConfirmed
       ? File(path)
       : await File(path).create(exclusive: true);
-  await output.writeAsBytes(bytes, flush: true);
+  await writeFileSafely(output.path, bytes);
 }
 
 String _assignedTableText(Json p, Json group) {

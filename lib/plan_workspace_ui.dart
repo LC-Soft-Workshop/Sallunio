@@ -1,6 +1,47 @@
 part of 'main.dart';
 
 extension _PlanWorkspace on _HomeState {
+  bool isNavigationKey(LogicalKeyboardKey key) =>
+      switch (widget.store.panShortcut) {
+        'Ctrl' => [
+          LogicalKeyboardKey.controlLeft,
+          LogicalKeyboardKey.controlRight,
+        ].contains(key),
+        'Alt' => [
+          LogicalKeyboardKey.altLeft,
+          LogicalKeyboardKey.altRight,
+        ].contains(key),
+        'Maj' => [
+          LogicalKeyboardKey.shiftLeft,
+          LogicalKeyboardKey.shiftRight,
+        ].contains(key),
+        _ => key == LogicalKeyboardKey.space,
+      };
+
+  void toggleNavigationMode() => refreshMixed(() {
+    panMode = !panMode;
+    spacePan.value = panMode;
+  });
+
+  Future<void> navigationSettings() async {
+    final values = await form(
+      'Navigation du plan',
+      {'shortcut': widget.store.panShortcut},
+      {'shortcut': 'Touche + glisser du clic gauche'},
+      choices: {
+        'shortcut': ['Espace', 'Ctrl', 'Alt', 'Maj'],
+      },
+      extraContent: const Text(
+        'Le bouton central reste disponible. Le bouton main active aussi le déplacement de la vue. '
+        'Ctrl sert normalement à compléter la sélection, Alt au déplacement libre et Maj aux proportions et au crantage. '
+        'Si vous choisissez une de ces touches pour la navigation, elle sera réservée au déplacement de la vue sur le plan.',
+      ),
+    );
+    if (values == null || !mounted) return;
+    await widget.store.savePanShortcut(values['shortcut'] as String);
+    if (mounted) refreshMixed(() => spacePan.value = panMode);
+  }
+
   void reorderPlanSelection(String action) {
     if (planReadOnly) return;
     final ids = selectedPlanIds();
@@ -36,8 +77,188 @@ extension _PlanWorkspace on _HomeState {
     var n = 0;
     return [
       for (final child in children)
-        layerId(child) == null ? child : layered[n++].$2,
+        layerId(child) == null ? child : withPlanDragPreview(layered[n++].$2),
     ];
+  }
+
+  void startPlanResize(Json item, Offset pointer, double scale) {
+    checkpoint();
+    resizeOrigin = clone(item);
+    resizePointerOrigin = planPointer(pointer, scale);
+  }
+
+  void finishPlanResize() {
+    if (resizeOrigin == null) return;
+    resizeOrigin = null;
+    persist();
+  }
+
+  Widget geometryPreviewLayer(
+    Widget layer,
+    Set<Object?> changedIds,
+    Map<String, Map<Key?, Widget>> changedAnnotations,
+    double scale,
+    Widget Function(Json) furnitureLayer,
+  ) {
+    final key = layer.key;
+    final tag = key is ValueKey ? key.value : null;
+    if (tag is! (String, String, String) ||
+        tag.$1 != 'plan-layer' ||
+        !changedIds.contains(tag.$2)) {
+      return layer;
+    }
+    final item = layoutItem(p!, tag.$2);
+    if (item == null) return layer;
+    if (!isPlanAnnotation(item)) {
+      return withPlanDragPreview(furnitureLayer(item));
+    }
+    final rebuilt = changedAnnotations.putIfAbsent(
+      tag.$2,
+      () => {
+        for (final widget in annotationPlanWidgets(
+          scale,
+          foreground: ['text', 'arrow'].contains(item['kind']),
+          only: item,
+        ))
+          widget.key: withPlanDragPreview(widget),
+      },
+    );
+    return rebuilt[key] ?? layer;
+  }
+
+  Offset planDragDelta(Offset pointer) {
+    final canvas =
+        planCanvasSurfaceKey.currentContext!.findRenderObject() as RenderBox;
+    return (canvas.globalToLocal(pointer) -
+            canvas.globalToLocal(dragPointerOrigin)) /
+        planScale;
+  }
+
+  void startSelectionDrag(Json item, Offset pointer, {bool labelOnly = false}) {
+    dragBlocked = planReadOnly || item['fixed'] == true;
+    if (dragBlocked) return;
+    if (!selectedPlanIds().contains(item['id'])) selectPlanItem(item);
+    final ids = selectedPlanIds();
+    final moving = rows(
+      p!,
+      'items',
+    ).where((i) => ids.contains(i['id'])).toList();
+    if (moving.any((i) => i['fixed'] == true)) {
+      dragBlocked = true;
+      toast('Déverrouiller les objets de la sélection pour la déplacer.');
+      return;
+    }
+    checkpoint();
+    selected = item['id'];
+    dragOrigins
+      ..clear()
+      ..addEntries(moving.map((i) => MapEntry(i['id'] as String, clone(i))));
+    dragPointerOrigin = pointer;
+    dragAnnotationLabel = labelOnly;
+    dragUsesLiveGeometry = !labelOnly;
+    dragPreview.value = Offset.zero;
+    dragSnap.value = const MagneticSnap();
+  }
+
+  void finishSelectionDrag() {
+    if (dragBlocked || dragOrigins.isEmpty) return;
+    refreshMixed(() {
+      for (final item in rows(p!, 'items')) {
+        if (dragOrigins.containsKey(item['id'])) {
+          if (dragAnnotationLabel) {
+            item['labelDx'] = number(item['labelDx']) + dragPreview.value.dx;
+            item['labelDy'] = number(item['labelDy']) + dragPreview.value.dy;
+          }
+          item.remove('unplacedByArrangement');
+        }
+      }
+      clearDragPreview();
+    });
+    persist();
+  }
+
+  void clearDragPreview() {
+    dragOrigins.clear();
+    dragPreview.value = Offset.zero;
+    dragSnap.value = const MagneticSnap();
+  }
+
+  void cancelPlanDrag() {
+    if (dragOrigins.isEmpty) return;
+    refreshMixed(() {
+      for (final item in rows(p!, 'items')) {
+        final origin = dragOrigins[item['id']];
+        if (origin == null) continue;
+        item['x'] = origin['x'];
+        item['y'] = origin['y'];
+      }
+      clearDragPreview();
+    });
+  }
+
+  Widget withPlanDragPreview(Widget widget) {
+    if (widget is! Positioned) return widget;
+    final key = (widget.key as ValueKey).value as (String, String, String);
+    final item = layoutItem(p!, key.$2);
+    final base =
+        item != null && dragUsesLiveGeometry && dragOrigins.containsKey(key.$2)
+        ? dragPreview.value
+        : Offset.zero;
+    return Positioned(
+      key: widget.key,
+      left: widget.left,
+      top: widget.top,
+      right: widget.right,
+      bottom: widget.bottom,
+      width: widget.width,
+      height: widget.height,
+      child: ValueListenableBuilder<Offset>(
+        valueListenable: dragPreview,
+        child: RepaintBoundary(child: widget.child),
+        builder: (_, offset, child) {
+          final moves =
+              dragOrigins.containsKey(key.$2) &&
+              (!dragAnnotationLabel || key.$3 == 'label');
+          return Transform.translate(
+            offset: moves ? (offset - base) * planScale : Offset.zero,
+            child: child,
+          );
+        },
+      ),
+    );
+  }
+
+  Json? informativeLabelAt(Offset point) {
+    for (final item in planPaintOrder(
+      p!,
+    ).reversed.where((i) => i['kind'] == 'info')) {
+      final text = TextPainter(
+        text: TextSpan(
+          text: item['label'],
+          style: annotationTextStyle(item, planScale),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final center = Offset(
+        number(item['x']) + number(item['w']) / 2 + number(item['labelDx']),
+        number(item['y']) +
+            number(item['h']) -
+            .06 +
+            number(item['labelDy']) -
+            text.height / planScale / 2,
+      );
+      final delta = point - center;
+      final angle = -number(item['angle']) * pi / 180;
+      final local = Offset(
+        delta.dx * cos(angle) - delta.dy * sin(angle),
+        delta.dx * sin(angle) + delta.dy * cos(angle),
+      );
+      if (local.dx.abs() <= text.width / planScale / 2 &&
+          local.dy.abs() <= text.height / planScale / 2) {
+        return item;
+      }
+    }
+    return null;
   }
 
   Json? planItemAt(Offset point) => planPaintOrder(p!).reversed.where((item) {
@@ -139,6 +360,9 @@ extension _PlanWorkspace on _HomeState {
   }
 
   Widget selectionSummary() {
+    final compact =
+        MediaQuery.sizeOf(context).width < 1150 ||
+        MediaQuery.textScalerOf(context).scale(12) > 15;
     final ids = {...selectedObjects, ...selectedTables};
     final selectedItems = rows(
       p!,
@@ -156,57 +380,110 @@ extension _PlanWorkspace on _HomeState {
       kinds.update(name, (v) => v + 1, ifAbsent: () => 1);
     }
     var groups = 0;
-    final visited = <String>{};
-    final geo = PlanGeometry(p!, rows(p!, 'items'));
-    for (final item in selectedItems.where((i) => i['kind'] == 'table')) {
-      if (visited.contains(item['id'])) continue;
-      groups++;
-      visited.addAll(
-        tables(p!)
-            .where((t) => geo.sameAssembly(item, t))
-            .map((t) => t['id'] as String),
-      );
+    if (moveAssembly && selectedItems.any((i) => i['kind'] == 'table')) {
+      final geometry = planReview().geometry;
+      groups = selectedItems
+          .where((i) => i['kind'] == 'table')
+          .map((i) => geometry.root(i['id'] as String))
+          .toSet()
+          .length;
     }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Text(
-              selectedItems.isEmpty
-                  ? 'Aucune sélection'
-                  : '${moveAssembly ? '$groups groupe(s) • ' : ''}${kinds.entries.map((e) => '${e.value} ${e.key}').join(', ')}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+          if (focusPlan && compact)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const ValueKey('plan-arrange-button'),
+                onPressed: arranging || planReadOnly
+                    ? null
+                    : () => arrangeWithOptions(),
+                child: const Text('Disposer mobilier'),
+              ),
             ),
-          ),
-          if (selectedItems.isNotEmpty)
-            IconButton(
-              tooltip: 'Désélectionner — Échap',
-              onPressed: clearPlanSelection,
-              icon: const Icon(Icons.close, size: 18),
-            ),
-          IconButton(
-            key: const ValueKey('plan-zoom-out'),
-            tooltip: 'Dézoomer',
-            onPressed: () => zoomPlan(1 / 1.25),
-            icon: const Icon(Icons.remove, size: 18),
-          ),
-          ValueListenableBuilder<Matrix4>(
-            valueListenable: transform,
-            builder: (_, v, child) =>
-                Text('${(v.getMaxScaleOnAxis() * 100).round()} %'),
-          ),
-          IconButton(
-            key: const ValueKey('plan-zoom-in'),
-            tooltip: 'Zoomer',
-            onPressed: () => zoomPlan(1.25),
-            icon: const Icon(Icons.add, size: 18),
-          ),
-          IconButton(
-            tooltip: 'Ajuster à la salle',
-            onPressed: resetPlanView,
-            icon: const Icon(Icons.fit_screen, size: 18),
+          Row(
+            children: [
+              Tooltip(
+                message: 'Outil actif sur le plan',
+                child: SizedBox(
+                  width: compact ? 144 : null,
+                  child: Text(
+                    panMode
+                        ? 'Déplacement vue'
+                        : selectRectangle
+                        ? 'Sélection rectangle'
+                        : moveAssembly
+                        ? 'Sélection groupée'
+                        : 'Sélection multiple',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  selectedItems.isEmpty
+                      ? 'Aucune sélection'
+                      : '${moveAssembly ? '$groups groupe(s) • ' : ''}${kinds.entries.map((e) => '${e.value} ${e.key}').join(', ')}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (focusPlan && !compact)
+                TextButton(
+                  key: const ValueKey('plan-arrange-button'),
+                  onPressed: arranging || planReadOnly
+                      ? null
+                      : () => arrangeWithOptions(),
+                  child: const Text('Disposer mobilier'),
+                ),
+              IconButton(
+                key: const ValueKey('plan-focus'),
+                tooltip: focusPlan
+                    ? 'Quitter le plan agrandi'
+                    : 'Agrandir le plan — réduire les panneaux',
+                onPressed: () => refreshMixed(() => focusPlan = !focusPlan),
+                icon: Icon(
+                  focusPlan ? Icons.fullscreen_exit : Icons.fullscreen,
+                ),
+              ),
+              if (selectedItems.isNotEmpty)
+                IconButton(
+                  tooltip: 'Désélectionner — Échap',
+                  onPressed: clearPlanSelection,
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+              IconButton(
+                key: const ValueKey('plan-zoom-out'),
+                tooltip: 'Dézoomer',
+                onPressed: () => zoomPlan(1 / 1.25),
+                icon: const Icon(Icons.remove, size: 18),
+              ),
+              ValueListenableBuilder<Matrix4>(
+                valueListenable: transform,
+                builder: (_, v, child) =>
+                    Text('${(v.getMaxScaleOnAxis() * 100).round()} %'),
+              ),
+              IconButton(
+                key: const ValueKey('plan-zoom-in'),
+                tooltip: 'Zoomer',
+                onPressed: () => zoomPlan(1.25),
+                icon: const Icon(Icons.add, size: 18),
+              ),
+              IconButton(
+                tooltip: 'Ajuster à la salle',
+                onPressed: resetPlanView,
+                icon: const Icon(Icons.fit_screen, size: 18),
+              ),
+            ],
           ),
         ],
       ),
@@ -227,6 +504,7 @@ extension _PlanWorkspace on _HomeState {
       return;
     }
     var input = '1';
+    var destination = '';
     final amount = await showDialog<int>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -238,6 +516,11 @@ extension _PlanWorkspace on _HomeState {
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (rows(p!, 'items').any(isLayoutArea))
+                  furnitureDestinationField(
+                    destination,
+                    (value) => update(() => destination = value),
+                  ),
                 Text('Encore disponibles sur le plan : $available'),
                 TextFormField(
                   key: const ValueKey('add-furniture-quantity'),
@@ -266,10 +549,12 @@ extension _PlanWorkspace on _HomeState {
         },
       ),
     );
-    if (amount != null && mounted) addTables([model], requestedCount: amount);
+    if (amount != null && mounted) {
+      addTables([model], requestedCount: amount, destination: destination);
+    }
   }
 
-  void addPmrPlace() {
+  Future<void> addPmrPlace() async {
     if (planReadOnly) return;
     final item = <String, dynamic>{
       'id': uid(),
@@ -284,7 +569,18 @@ extension _PlanWorkspace on _HomeState {
       'fixed': false,
       'usage': furnitureUses.first,
     };
-    final positioned = findPosition(p!, item, rows(p!, 'items'));
+    String destination = '';
+    if (rows(p!, 'items').any(isLayoutArea)) {
+      final choice = await chooseFurnitureDestination();
+      if (choice == null || !mounted || planReadOnly) return;
+      destination = choice;
+    }
+    final positioned = findPositionForLayout(
+      p!,
+      item,
+      rows(p!, 'items'),
+      destination,
+    );
     if (positioned == null) {
       toast('Aucun emplacement disponible pour cet emplacement PMR.');
       return;
@@ -355,20 +651,6 @@ extension _PlanWorkspace on _HomeState {
       ),
     ),
   );
-  void planBackgroundContext(PointerDownEvent event) {
-    final pos = event.localPosition / planScale;
-    if (rows(p!, 'items').any(
-      (i) =>
-          pos.dx >= number(i['x']) &&
-          pos.dx <= number(i['x']) + number(i['w']) &&
-          pos.dy >= number(i['y']) &&
-          pos.dy <= number(i['y']) + number(i['h']),
-    )) {
-      return;
-    }
-    planContextMenu(event.position);
-  }
-
   Future<void> planContextMenu(Offset position, [Json? item]) async {
     if (item != null && !selectedObjects.contains(item['id'])) {
       selectPlanItem(item, additive: false);
@@ -399,6 +681,12 @@ extension _PlanWorkspace on _HomeState {
               ),
             ]
           : [
+              if (isLayoutArea(item))
+                PopupMenuItem(
+                  value: 'arrange-zone',
+                  enabled: !planReadOnly,
+                  child: const Text('Aménager cette zone…'),
+                ),
               PopupMenuItem(
                 value: 'edit',
                 enabled: !planReadOnly,
@@ -431,6 +719,8 @@ extension _PlanWorkspace on _HomeState {
     );
     if (!mounted || choice == null) return;
     switch (choice) {
+      case 'arrange-zone':
+        await arrangeWithOptions(zoneId: item!['id'] as String);
       case 'edit':
         if (selectedTables.length > 1) {
           bulkPropertiesEditor();

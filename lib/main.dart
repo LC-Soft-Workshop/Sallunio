@@ -9,6 +9,9 @@ import 'github_updates.dart';
 import 'external_links.dart';
 import 'event_backup.dart';
 import 'backup_merge.dart';
+import 'import_jobs.dart';
+import 'native_storage_checks.dart';
+import 'atomic_file.dart';
 
 import 'dart:io';
 import 'dart:isolate';
@@ -17,7 +20,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart'
-    show DragStartBehavior, kPrimaryMouseButton;
+    show DragStartBehavior, kPrimaryMouseButton, kMiddleMouseButton;
 
 import 'domain.dart';
 import 'plan_tools.dart';
@@ -40,9 +43,11 @@ part 'plan_workspace_ui.dart';
 part 'organizer_features_ui.dart';
 part 'plan_annotations_ui.dart';
 part 'plan_rotation_ui.dart';
+part 'layout_areas_ui.dart';
+part 'recovery_ui.dart';
 
 Json arrangeProject(Json project) {
-  arrange(project);
+  arrangeSelection(project);
   return project;
 }
 
@@ -54,6 +59,11 @@ void main(List<String> args) async {
   final store = Store();
   if (args.length == 2 && args.first == '--smoke-test') {
     try {
+      if (args[1].replaceAll('\\', '/').split('/').last ==
+          'transaction-worker') {
+        await interruptedStorageWorker(args[1]);
+        return;
+      }
       await store.open(path: args[1]);
       final sample = demoProject();
       sample['attendanceTarget'] = 25;
@@ -264,9 +274,11 @@ void main(List<String> args) async {
         throw StateError('Métrage non conservé en base');
       }
       await exportPdf(restoredMixed, '${args[1]}/runtime-mixed.pdf');
+      await verifyInterruptedStorage(args[1]);
       await File('${args[1]}/runtime-report.json').writeAsString(
         jsonEncode({
           'sqlite': restored.length == 1,
+          'interruptedTransactionRecovery': true,
           'tables': tables(sample).length,
           'groups': rows(sample, 'groups').length,
           'pdf': true,
@@ -427,7 +439,7 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home> with WidgetsBindingObserver {
   void refreshMixed(VoidCallback action) => setState(action);
   Widget themeButton() => IconButton(
     tooltip: widget.darkMode ? 'Passer au mode clair' : 'Passer au mode sombre',
@@ -446,22 +458,33 @@ class _HomeState extends State<Home> {
   Json? p;
   String? selected;
   final dragOrigins = <String, Json>{};
-  double dragDx = 0, dragDy = 0;
+  final dragPreview = ValueNotifier(Offset.zero);
+  Offset dragPointerOrigin = Offset.zero;
+  bool dragAnnotationLabel = false;
+  bool dragUsesLiveGeometry = true;
+  Json? rectangleDragItem;
+  bool rectangleLabelDrag = false;
+  Offset rectanglePointerOrigin = Offset.zero;
   bool magnetismEnabled = true;
-  MagneticSnap dragSnap = const MagneticSnap();
+  final dragSnap = ValueNotifier(const MagneticSnap());
   final toolbarScroll = ScrollController();
   Json? resizeOrigin;
-  double resizeDx = 0, resizeDy = 0;
+  Offset resizePointerOrigin = Offset.zero;
+  final geometryPreview = ValueNotifier(0);
   int page = 0;
   bool saving = false;
   bool arranging = false, arrangementDialogOpen = false;
   bool loaded = false;
   int pendingWrites = 0;
   String status = 'Chargement…';
+  String? loadError;
+  final unsavedEvents = <String, Json>{};
   final undo = <Json>[], redo = <Json>[];
   final transform = TransformationController();
   final cursorPosition = ValueNotifier<Offset?>(null);
   bool showPlaceLabels = false, showLegend = true;
+  bool focusPlan = false;
+  bool? countersExpanded;
   double planScale = 1;
   Offset planOrigin = Offset.zero;
   final selectedTables = <String>{};
@@ -471,7 +494,12 @@ class _HomeState extends State<Home> {
   bool multiSelect = false, moveAssembly = false, measuring = false;
   String planFilter = 'Toutes les tables';
   String reservationFilter = 'Toutes';
-  bool selectRectangle = false;
+  bool selectRectangle = true;
+  int? viewPanPointer;
+  int? exteriorSelectionPointer;
+  final spacePan = ValueNotifier(false);
+  bool panMode = false;
+  final rectangleTooltip = ValueNotifier('');
   Offset? selectionStart, selectionEnd;
   final selectionRectangle = ValueNotifier<Rect?>(null);
   String? reviewStamp;
@@ -500,15 +528,14 @@ class _HomeState extends State<Home> {
   bool additiveClick = false;
   void selectPlanItem(Json item, {bool? additive, bool toggleHandles = false}) {
     final multiple = additive ?? HardwareKeyboard.instance.isControlPressed;
-    var group = moveAssembly && item['kind'] == 'table'
-        ? tables(p!)
-              .where(
-                (t) =>
-                    PlanGeometry(p!, rows(p!, 'items')).sameAssembly(item, t),
-              )
-              .map((t) => t['id'] as String)
-              .toSet()
-        : {item['id'] as String};
+    var group = {item['id'] as String};
+    if (moveAssembly && item['kind'] == 'table') {
+      final geometry = planReview().geometry;
+      group = tables(p!)
+          .where((t) => geometry.sameAssembly(item, t))
+          .map((t) => t['id'] as String)
+          .toSet();
+    }
     if (toggleHandles &&
         !multiple &&
         selectedPlanIds().contains(item['id']) &&
@@ -570,25 +597,26 @@ class _HomeState extends State<Home> {
             child: GestureDetector(
               key: ValueKey('resize-${item['id']}-$corner'),
               behavior: HitTestBehavior.opaque,
-              onPanStart: (_) {
-                checkpoint();
-                resizeOrigin = clone(item);
-                resizeDx = resizeDy = 0;
-              },
-              onPanUpdate: (d) => setState(() {
-                resizeDx += d.delta.dx / scale;
-                resizeDy += d.delta.dy / scale;
+              dragStartBehavior: DragStartBehavior.down,
+              onPanStart: (d) => startPlanResize(item, d.globalPosition, scale),
+              onPanUpdate: (d) {
+                final origin = resizeOrigin;
+                if (origin == null || planReadOnly) return;
+                final delta =
+                    planPointer(d.globalPosition, scale) - resizePointerOrigin;
                 resizeZone(
                   p!,
                   item,
-                  resizeOrigin!,
-                  resizeDx,
-                  resizeDy,
+                  origin,
+                  delta.dx,
+                  delta.dy,
                   corner,
                   preserveAspect: HardwareKeyboard.instance.isShiftPressed,
                 );
-              }),
-              onPanEnd: (_) => persist(),
+                geometryPreview.value++;
+              },
+              onPanEnd: (_) => finishPlanResize(),
+              onPanCancel: finishPlanResize,
               child: SizedBox(
                 width: 24,
                 height: 24,
@@ -619,28 +647,70 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(releaseNavigationKey);
+    enableCloseGuard();
     load();
     if (widget.updateService != null) checkForUpdates(silent: true);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(releaseNavigationKey);
+    _windowChannel.setMethodCallHandler(null);
     toolbarScroll.dispose();
     transform.dispose();
     cursorPosition.dispose();
     selectionRectangle.dispose();
+    rectangleTooltip.dispose();
+    spacePan.dispose();
+    dragPreview.dispose();
+    geometryPreview.dispose();
+    dragSnap.dispose();
     super.dispose();
   }
 
+  bool releaseNavigationKey(KeyEvent event) {
+    if (event is KeyUpEvent && isNavigationKey(event.logicalKey)) {
+      spacePan.value = panMode;
+    }
+    return false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) spacePan.value = panMode;
+  }
+
   Future<void> load() async {
-    final list = await widget.store.load();
+    if (unsavedEvents.isNotEmpty) {
+      toast(
+        'Enregistrer les modifications ou sauvegarder une copie avant de recharger les événements.',
+      );
+      return;
+    }
+    List<Json> list;
+    try {
+      list = await widget.store.load();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          loadError = 'Les événements n’ont pas pu être ouverts. Les données existantes sont conservées.';
+          loaded = true;
+        });
+      }
+      return;
+    }
     list.setAll(0, widget.store.orderedEvents(list));
     for (final event in list) {
       migrateEventSettings(event);
     }
-    if (list.isEmpty && widget.store.demoOnEmpty) {
+    if (list.isEmpty &&
+        widget.store.demoOnEmpty &&
+        widget.store.loadIssues.isEmpty) {
       final d = demoProject();
-      await widget.store.save(d);
+      await saveSnapshot(clone(d));
       list.add(d);
     }
     if (mounted) {
@@ -663,7 +733,12 @@ class _HomeState extends State<Home> {
         }
         restorePlanView();
         loaded = true;
-        status = 'Enregistré localement';
+        loadError = widget.store.loadIssues.isEmpty
+            ? null
+            : '${widget.store.loadIssues.length} événement(s) illisible(s) conservé(s) dans les données. Vous pouvez récupérer une copie de secours ou importer une sauvegarde.';
+        status = unsavedEvents.isEmpty
+            ? 'Enregistré localement'
+            : 'Modifications non enregistrées';
       });
     }
   }
@@ -677,7 +752,10 @@ class _HomeState extends State<Home> {
 
   Future<void> persist() async {
     if (eventReadOnly) return;
-    final snapshot = clone(p!);
+    await saveSnapshot(clone(p!));
+  }
+
+  Future<void> saveSnapshot(Json snapshot) async {
     pendingWrites++;
     setState(() {
       saving = true;
@@ -686,20 +764,26 @@ class _HomeState extends State<Home> {
     pending = pending
         .then((_) => widget.store.save(snapshot))
         .then((_) {
+          unsavedEvents.remove(snapshot['id']);
           if (mounted) {
             setState(() {
               pendingWrites--;
               saving = pendingWrites > 0;
-              status = saving ? 'Enregistrement…' : 'Enregistré localement';
+              status = unsavedEvents.isNotEmpty
+                  ? 'Modifications non enregistrées'
+                  : saving
+                  ? 'Enregistrement…'
+                  : 'Enregistré localement';
             });
           }
         })
         .catchError((Object e) {
+          unsavedEvents[snapshot['id'] as String] = snapshot;
           if (mounted) {
             setState(() {
               pendingWrites--;
               saving = pendingWrites > 0;
-              status = 'Échec sauvegarde : $e';
+              status = 'Modifications non enregistrées';
             });
           }
         });
@@ -723,6 +807,9 @@ class _HomeState extends State<Home> {
       'parcoursSettings',
       'audienceSettings',
       'obliqueSettings',
+      'layoutSelection',
+      'layoutRoutes',
+      'layoutGeneralSettings',
       'arrangementMode',
       'arrangementCorner',
     ])
@@ -738,7 +825,7 @@ class _HomeState extends State<Home> {
         redo.clear();
       }
     });
-    await widget.store.save(clone(event));
+    await saveSnapshot(clone(event));
   }
 
   void togglePlanLock() {
@@ -892,8 +979,15 @@ class _HomeState extends State<Home> {
     ],
   );
 
-  void toast(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  void toast(String text, {VoidCallback? details}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text),
+        action: details == null
+            ? null
+            : SnackBarAction(label: 'Détails', onPressed: details),
+      ),
+    );
   }
 
   Future<bool> confirm(String title, String detail) async =>
@@ -1038,9 +1132,19 @@ class _HomeState extends State<Home> {
         k: TextEditingController(text: '${initial[k] ?? ''}'),
     };
     final values = {...initial};
+    final fieldFocus = {for (final k in labels.keys) k: FocusNode()};
     var labelModified = false;
     String? error;
-    return showDialog<Json>(
+    String? errorField;
+    void rejectField(String key, String message, StateSetter update) {
+      update(() {
+        error = message;
+        errorField = key;
+      });
+      fieldFocus[key]?.requestFocus();
+    }
+
+    final route = DialogRoute<Json>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, update) => KeyboardDialog(
@@ -1146,6 +1250,7 @@ class _HomeState extends State<Home> {
                                 )
                               : TextField(
                                   controller: controls[e.key],
+                                  focusNode: fieldFocus[e.key],
                                   enabled:
                                       e.key != '_joinGapM' ||
                                       values['_joinGapMode'] != 'Hériter',
@@ -1162,6 +1267,9 @@ class _HomeState extends State<Home> {
                                     }
                                   },
                                   decoration: InputDecoration(
+                                    errorText: errorField == e.key
+                                        ? error
+                                        : null,
                                     labelText:
                                         fieldLabel?.call(
                                           values,
@@ -1177,7 +1285,7 @@ class _HomeState extends State<Home> {
                         ),
                       ),
                   ?extraContent,
-                  if (error != null)
+                  if (error != null && errorField == null)
                     Text(error!, style: const TextStyle(color: Colors.red)),
                 ],
               ),
@@ -1190,6 +1298,8 @@ class _HomeState extends State<Home> {
             ),
             FilledButton(
               onPressed: () {
+                error = null;
+                errorField = null;
                 for (final k in labels.keys) {
                   if (!choices.containsKey(k)) {
                     values[k] = controls[k]!.text.trim();
@@ -1226,10 +1336,14 @@ class _HomeState extends State<Home> {
                               : k == 'angle'
                               ? 360
                               : 200)) {
-                    update(
-                      () => error = k == '_joinGapM'
+                    rejectField(
+                      k,
+                      k == '_joinGapM'
                           ? 'Espacement de jonction : nombre de 0 à 2 m.'
-                          : '${labels[k]} : valeur entre 0 et 200, strictement positive.',
+                          : k == 'angle'
+                          ? 'Angle : nombre de −360 à 360 degrés.'
+                          : '${labels[k]} : nombre valide dans les limites indiquées (200 maximum).',
+                      update,
                     );
                     return;
                   }
@@ -1240,17 +1354,19 @@ class _HomeState extends State<Home> {
                   if (v == null ||
                       v < (['capacity', 'childChairs'].contains(k) ? 0 : 1) ||
                       v > (k == 'capacity' ? 100 : 10000)) {
-                    update(
-                      () => error = k == 'capacity'
+                    rejectField(
+                      k,
+                      k == 'capacity'
                           ? 'Capacité : entier de 0 à 100 (0 = table de service).'
                           : '${labels[k]} : entier de 1 à 10000.',
+                      update,
                     );
                     return;
                   }
                   values[k] = v;
                 }
                 if (labels.containsKey('name') && '${values['name']}'.isEmpty) {
-                  update(() => error = 'Un nom est nécessaire.');
+                  rejectField('name', 'Un nom est nécessaire.', update);
                   return;
                 }
                 final validationError = validate?.call(values);
@@ -1266,6 +1382,17 @@ class _HomeState extends State<Home> {
         ),
       ),
     );
+    try {
+      return await Navigator.of(context).push(route);
+    } finally {
+      await route.completed;
+      for (final controller in controls.values) {
+        controller.dispose();
+      }
+      for (final node in fieldFocus.values) {
+        node.dispose();
+      }
+    }
   }
 
   Future<Json?> roomForm(Json initial, String title) => form(
@@ -1487,7 +1614,7 @@ class _HomeState extends State<Home> {
       change(apply);
     } else {
       setState(apply);
-      await widget.store.save(event);
+      await saveSnapshot(clone(event));
     }
     toast(
       'Confort enregistré. Positions et attributions conservées ; relancer la disposition ou l’attribution pour appliquer les nouveaux repères.',
@@ -1830,7 +1957,7 @@ class _HomeState extends State<Home> {
         change(apply);
       } else {
         setState(apply);
-        await widget.store.save(event);
+        await saveSnapshot(clone(event));
       }
     }
     await route.completed;
@@ -1873,7 +2000,7 @@ class _HomeState extends State<Home> {
       return;
     }
     event['room'] = room;
-    await widget.store.save(event);
+    await saveSnapshot(clone(event));
     if (!mounted) return;
     setState(() {
       projects.add(event);
@@ -1952,9 +2079,16 @@ class _HomeState extends State<Home> {
       'chaise' => 'Chaise',
       'chaise enfant' => 'Chaise enfant',
       'emplacement PMR' => 'Emplacement PMR',
+      'autre' => 'Autre mobilier',
       _ => 'Table',
     };
     final defaults = <String, Json>{
+      'Autre mobilier': {
+        'name': 'Nouveau mobilier',
+        'w': 1.0,
+        'h': .4,
+        'shape': 'autre',
+      },
       'Table': {
         'name': 'Nouvelle table',
         'w': 1.8,
@@ -2075,6 +2209,10 @@ class _HomeState extends State<Home> {
     );
     if (t == null) return;
     t.remove('_furnitureKind');
+    if (t['shape'] == 'autre') {
+      t['capacity'] = 0;
+      t['usage'] = 'Service';
+    }
     if ([
       'chaise',
       'chaise enfant',
@@ -2140,8 +2278,17 @@ class _HomeState extends State<Home> {
   }
 
   void addTable(Json t) => addTables([t]);
-  void addTables(List<Json> types, {bool all = false, int? requestedCount}) {
+  Future<void> addTables(
+    List<Json> types, {
+    bool all = false,
+    int? requestedCount,
+    String? destination,
+  }) async {
     if (planReadOnly) return;
+    if (destination == null && rows(p!, 'items').any(isLayoutArea)) {
+      destination = await chooseFurnitureDestination();
+      if (destination == null || !mounted || planReadOnly) return;
+    }
     late AddResult result;
     change(() {
       result = addFurniture(
@@ -2149,6 +2296,7 @@ class _HomeState extends State<Home> {
         types,
         all: all,
         requestedCount: requestedCount,
+        layoutDestination: destination ?? '',
       );
       p!['lastFurnitureAdd'] = {
         'placed': result.placed,
@@ -2303,56 +2451,78 @@ class _HomeState extends State<Home> {
               onPressed: attendanceTargetEdit,
               child: const Text('Modifier l’objectif'),
             ),
+            IconButton(
+              key: const ValueKey('toggle-counters'),
+              tooltip:
+                  (countersExpanded ?? MediaQuery.sizeOf(context).width >= 1150)
+                  ? 'Réduire les compteurs'
+                  : 'Développer les compteurs',
+              onPressed: () => setState(
+                () => countersExpanded =
+                    !(countersExpanded ??
+                        MediaQuery.sizeOf(context).width >= 1150),
+              ),
+              icon: Icon(
+                (countersExpanded ?? MediaQuery.sizeOf(context).width >= 1150)
+                    ? Icons.expand_less
+                    : Icons.expand_more,
+              ),
+            ),
           ],
         ),
-        LayoutBuilder(
-          builder: (c, space) {
-            final columns = space.maxWidth >= 900 ? 6 : 3;
-            final width = (space.maxWidth - (columns - 1) * 8) / columns;
-            final values = <String, String>{
-              'Objectif maximum attendu':
-                  stats['target']?.toString() ?? 'Non renseigné',
-              'Réservations (groupes)': '${stats['reservations']}',
-              'Personnes réservées': '${stats['reserved']}',
-              'Capacité utilisable totale': '${stats['capacity']}',
-              'Personnes attribuées': '${stats['assigned']}',
-              'Places encore libres': '${stats['free']}',
-            };
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: values.entries
-                  .map(
-                    (e) => Container(
-                      key: ValueKey('workspace-${e.key}'),
-                      width: width,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: surfaceFor(Colors.white, elevated: true),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(e.key, style: const TextStyle(fontSize: 11)),
-                          const SizedBox(height: 4),
-                          Text(
-                            e.value,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: e.value == 'Non renseigné' ? 15 : 21,
-                              fontWeight: FontWeight.bold,
+        if (!(countersExpanded ?? MediaQuery.sizeOf(context).width >= 1150))
+          Text(
+            '${stats['reserved']} personnes réservées · ${stats['assigned']} attribuées · ${stats['free']} places libres',
+          ),
+        if (countersExpanded ?? MediaQuery.sizeOf(context).width >= 1150)
+          LayoutBuilder(
+            builder: (c, space) {
+              final columns = space.maxWidth >= 900 ? 6 : 3;
+              final width = (space.maxWidth - (columns - 1) * 8) / columns;
+              final values = <String, String>{
+                'Objectif maximum attendu':
+                    stats['target']?.toString() ?? 'Non renseigné',
+                'Réservations (groupes)': '${stats['reservations']}',
+                'Personnes réservées': '${stats['reserved']}',
+                'Capacité utilisable totale': '${stats['capacity']}',
+                'Personnes attribuées': '${stats['assigned']}',
+                'Places encore libres': '${stats['free']}',
+              };
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: values.entries
+                    .map(
+                      (e) => Container(
+                        key: ValueKey('workspace-${e.key}'),
+                        width: width,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: surfaceFor(Colors.white, elevated: true),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(e.key, style: const TextStyle(fontSize: 11)),
+                            const SizedBox(height: 4),
+                            Text(
+                              e.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: e.value == 'Non renseigné' ? 15 : 21,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  )
-                  .toList(),
-            );
-          },
-        ),
+                    )
+                    .toList(),
+              );
+            },
+          ),
         ...(stats['alerts'] as List).map(
           (text) => Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -2474,6 +2644,7 @@ class _HomeState extends State<Home> {
         'id': uid(),
         'kind': kind,
         'label': objectLabels[kind] ?? 'Obstacle',
+        '_zoneAmendable': 'Non',
         'shape': 'rectangle',
         'x': 1.0,
         'y': 1.0,
@@ -2489,17 +2660,23 @@ class _HomeState extends State<Home> {
         'h': 'Largeur (m)',
         'zoneColor': 'Couleur (zone)',
         'zoneFill': 'Remplissage (zone)',
+        '_zoneAmendable': 'Zone aménageable',
       },
       choices: {
         'kind': ['obstacle', 'zone', 'entry', 'exit', 'door'],
         'zoneColor': zoneColors.keys.toList(),
         'zoneFill': zoneFills,
+        '_zoneAmendable': ['Non', 'Oui'],
         'shape': ['rectangle', 'carré', 'cercle', 'triangle'],
       },
       numeric: {'w', 'h'},
       autoObjectLabel: true,
+      fieldVisible: (values, key) =>
+          key != '_zoneAmendable' || values['kind'] == 'zone',
     );
     if (v != null) {
+      final amendable = v.remove('_zoneAmendable') == 'Oui';
+      if (v['kind'] == 'zone') v['zoneExclusion'] = amendable ? 'Non' : 'Oui';
       if (['cercle', 'carré'].contains(v['shape'])) v['h'] = v['w'];
       change(() {
         rows(p!, 'items').add(v);
@@ -2521,6 +2698,10 @@ class _HomeState extends State<Home> {
       await annotationEditor(t['kind'], t);
       return;
     }
+    if (t['kind'] == 'other') {
+      await otherFurnitureEditor(t);
+      return;
+    }
     if (isSeatingFurniture(t) && t['kind'] != 'table') {
       await seatFurnitureEdit(t);
       return;
@@ -2538,6 +2719,8 @@ class _HomeState extends State<Home> {
           'proximityEnabled': t['proximityEnabled'] ?? 'Non',
         if (t['kind'] == 'table') ...joinGapFormValues(t),
         if (t['kind'] == 'table') '_applyJoinGapNow': 'Oui',
+        if (t['kind'] == 'zone')
+          '_zoneAmendable': isLayoutArea(t) ? 'Oui' : 'Non',
         if (t['kind'] == 'zone') 'mainAisle': t['mainAisle'] ?? 'Non',
         if (t['kind'] == 'zone')
           'parcoursAccess': t['parcoursAccess'] ?? 'À exclure',
@@ -2558,6 +2741,7 @@ class _HomeState extends State<Home> {
         'w': 'Longueur / diamètre (m)',
         'h': 'Largeur (m)',
         if (t['kind'] == 'zone') ...{
+          '_zoneAmendable': 'Zone aménageable',
           'mainAisle': 'Allée principale pour le placement PMR',
           'zoneColor': 'Couleur',
           'zoneFill': 'Remplissage',
@@ -2600,6 +2784,7 @@ class _HomeState extends State<Home> {
         if (t['kind'] == 'table') '_joinGapSides': joinGapSideNames,
         if (t['kind'] == 'table') '_applyJoinGapNow': ['Oui', 'Non'],
         if (t['kind'] == 'zone') ...{
+          '_zoneAmendable': ['Non', 'Oui'],
           'mainAisle': ['Non', 'Oui'],
           'zoneColor': zoneColors.keys.toList(),
           'zoneFill': zoneFills,
@@ -2625,6 +2810,11 @@ class _HomeState extends State<Home> {
       return;
     }
     if (v != null) {
+      if (t['kind'] == 'zone') {
+        v['zoneExclusion'] = v.remove('_zoneAmendable') == 'Oui'
+            ? 'Non'
+            : 'Oui';
+      }
       if (t['kind'] == 'table') {
         saveJoinGapForm(v);
         v['numberLocked'] = v['numberLocked'] == 'Oui';
@@ -2749,6 +2939,7 @@ class _HomeState extends State<Home> {
                   'chaise',
                   'chaise enfant',
                   'emplacement PMR',
+                  'autre',
                 ].contains(t['shape']),
               )
               .map((t) => t['id'] as String),
@@ -2963,7 +3154,7 @@ class _HomeState extends State<Home> {
       await standAllocationEdit(g);
       return;
     }
-    final ts = tables(p!);
+    final ts = tables(p!).where((t) => t['kind'] != 'other').toList();
     final counts = {
       for (final t in ts)
         t['id'] as String: TextEditingController(
@@ -3330,7 +3521,7 @@ class _HomeState extends State<Home> {
           !await confirm('Remplacer le fichier ?', path)) {
         return;
       }
-      await File(path).writeAsString(eventCsv(captured, section));
+      await writeTextSafely(path, eventCsv(captured, section));
       toast('CSV enregistré : $path');
     } catch (e) {
       toast('Export impossible : $e');
@@ -4142,7 +4333,9 @@ class _HomeState extends State<Home> {
     if (path == null) return;
     try {
       if (action == 'Importer projet') {
-        final available = readEventBackup(await File(path).readAsString());
+        final importedContents = await readImportContents(path);
+        if (importedContents == null) return;
+        final available = importedContents.cast<Json>();
         if (!mounted) return;
         final chosen = await selectBackupEvents(available, importing: true);
         if (chosen == null) return;
@@ -4190,7 +4383,7 @@ class _HomeState extends State<Home> {
                           'Tout sélectionner pour l’événement ouvert',
                         ),
                         value: rooms && furniture && reservations,
-                        onChanged: p == null
+                        onChanged: p == null || planReadOnly
                             ? null
                             : (value) => update(() {
                                 rooms = furniture = reservations = value!;
@@ -4213,10 +4406,10 @@ class _HomeState extends State<Home> {
                       CheckboxListTile(
                         title: const Text('Mobilier'),
                         subtitle: const Text(
-                          'Types de mobilier, tables et bancs. Conserve la salle actuelle ; vérifier les positions après import.',
+                          'Modèles et mobilier placé. Conserve la salle actuelle ; vérifier les positions après import.',
                         ),
                         value: furniture,
-                        onChanged: p == null
+                        onChanged: p == null || planReadOnly
                             ? null
                             : (value) => update(() {
                                 furniture = value!;
@@ -4239,6 +4432,10 @@ class _HomeState extends State<Home> {
                       if (!complete)
                         const Text(
                           'Import partiel limité aux salles, au mobilier et aux réservations cochés. Pour reprendre aussi tout le plan, les zones, obstacles, entrées et sorties, choisissez « Restauration complète des événements ».',
+                        ),
+                      if (planReadOnly)
+                        const Text(
+                          'Plan verrouillé : déverrouiller le plan pour importer du mobilier. Les réservations restent importables.',
                         ),
                     ],
                   ),
@@ -4353,14 +4550,15 @@ class _HomeState extends State<Home> {
           );
           return;
         } else {
-          await File(
+          await writeTextSafely(
             path,
-          ).writeAsString(const JsonEncoder.withIndent('  ').convert(backup));
+            const JsonEncoder.withIndent('  ').convert(backup),
+          );
         }
       }
       toast('$action terminé : $path');
     } catch (e) {
-      toast('$action impossible : $e');
+      toast('$action impossible : ${operationError(e)}');
     }
   }
 
@@ -4474,7 +4672,11 @@ class _HomeState extends State<Home> {
     );
     if (path == null) return;
     try {
-      final csv = parseCsv(await File(path).readAsString());
+      final importedContents = await readImportContents(path, csv: true);
+      if (importedContents == null) return;
+      final csv = importedContents
+          .map((row) => (row as List).cast<String>())
+          .toList();
       if (csv.length < 2) {
         throw const FormatException(
           'En-tête et au moins une ligne nécessaires',
@@ -4853,6 +5055,15 @@ class _HomeState extends State<Home> {
   Widget build(BuildContext context) => Focus(
     autofocus: true,
     onKeyEvent: (_, event) {
+      if (isNavigationKey(event.logicalKey) &&
+          page == 0 &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          FocusManager.instance.primaryFocus?.context
+                  ?.findAncestorStateOfType<EditableTextState>() ==
+              null) {
+        spacePan.value = panMode || event is! KeyUpEvent;
+        return KeyEventResult.handled;
+      }
       if (eventReadOnly && event.logicalKey != LogicalKeyboardKey.escape) {
         return KeyEventResult.ignored;
       }
@@ -4920,7 +5131,7 @@ class _HomeState extends State<Home> {
         return Scaffold(
           appBar: AppBar(
             title: const Text('Sallunio'),
-            actions: [themeButton()],
+            actions: [helpButton(), themeButton()],
           ),
           bottomNavigationBar: Padding(
             padding: const EdgeInsets.all(8),
@@ -4933,7 +5144,7 @@ class _HomeState extends State<Home> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('Aucun événement'),
+                Text(loadError ?? 'Aucun événement'),
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: createEvent,
@@ -4945,13 +5156,23 @@ class _HomeState extends State<Home> {
                   icon: const Icon(Icons.file_open_outlined),
                   label: const Text('Importer une sauvegarde'),
                 ),
+                TextButton.icon(
+                  onPressed: showRecoveryCopies,
+                  icon: const Icon(Icons.restore),
+                  label: const Text('Récupérer une version précédente'),
+                ),
+                if (loadError != null)
+                  TextButton(onPressed: load, child: const Text('Réessayer')),
               ],
             ),
           ),
         );
       }
       return Scaffold(
-        appBar: AppBar(title: const Text('Sallunio'), actions: [themeButton()]),
+        appBar: AppBar(
+          title: const Text('Sallunio'),
+          actions: [helpButton(), themeButton()],
+        ),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
@@ -4965,8 +5186,9 @@ class _HomeState extends State<Home> {
           children: [
             Image.asset('assets/branding/sallunio.png', width: 32, height: 32),
             const SizedBox(width: 10),
-            const Text('Sallunio'),
-            const SizedBox(width: 24),
+            if (MediaQuery.sizeOf(context).width >= 1150)
+              const Text('Sallunio'),
+            SizedBox(width: MediaQuery.sizeOf(context).width >= 1150 ? 24 : 8),
             Expanded(
               child: Row(
                 children: [
@@ -5068,7 +5290,9 @@ class _HomeState extends State<Home> {
           ),
           PopupMenuButton<String>(
             onSelected: (v) {
-              if (v == 'Exporter CSV') {
+              if (v == 'Récupérer une version précédente') {
+                showRecoveryCopies();
+              } else if (v == 'Exporter CSV') {
                 csvExport();
               } else {
                 fileAction(v);
@@ -5079,6 +5303,7 @@ class _HomeState extends State<Home> {
               'Importer projet',
               'Export PDF',
               'Exporter CSV',
+              'Récupérer une version précédente',
             ].map((v) => PopupMenuItem(value: v, child: Text(v))).toList(),
             child: const Padding(
               padding: EdgeInsets.all(16),
@@ -5094,12 +5319,19 @@ class _HomeState extends State<Home> {
             icon: Icon(eventReadOnly ? Icons.lock : Icons.lock_open),
           ),
           themeButton(),
+          helpButton(),
         ],
       ),
       body: Row(
         children: [
           NavigationRail(
-            extended: true,
+            scrollable: true,
+            trailingAtBottom: true,
+            extended: !focusPlan && MediaQuery.sizeOf(context).width >= 1150,
+            minWidth: 112,
+            labelType: !focusPlan && MediaQuery.sizeOf(context).width >= 1150
+                ? NavigationRailLabelType.none
+                : NavigationRailLabelType.all,
             selectedIndex: page,
             onDestinationSelected: (v) => setState(() => page = v),
             destinations: [
@@ -5137,26 +5369,38 @@ class _HomeState extends State<Home> {
                 label: Text('Attributions'),
               ),
             ],
-            trailing: Expanded(
-              child: Align(
-                alignment: Alignment.bottomLeft,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: SizedBox(
-                    width: 145,
-                    child: Text(
-                      'V1 locale • hors ligne\n${saving ? 'En cours…' : status}',
-                      style: const TextStyle(fontSize: 11),
+            trailing: focusPlan || MediaQuery.sizeOf(context).width < 1150
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: SizedBox(
+                      width: 145,
+                      child: Text(
+                        'V1 locale • hors ligne\n${saving ? 'En cours…' : status}',
+                        style: const TextStyle(fontSize: 11),
+                      ),
                     ),
                   ),
-                ),
-              ),
-            ),
           ),
           const VerticalDivider(width: 1),
           Expanded(
             child: Column(
               children: [
+                if (unsavedEvents.isNotEmpty) saveWarning(),
+                if (loadError != null)
+                  MaterialBanner(
+                    content: Text(loadError!),
+                    actions: [
+                      TextButton(
+                        onPressed: showRecoveryCopies,
+                        child: const Text('Récupérer une copie'),
+                      ),
+                      TextButton(
+                        onPressed: load,
+                        child: const Text('Réessayer'),
+                      ),
+                    ],
+                  ),
                 if (eventReadOnly || planReadOnly)
                   Padding(
                     padding: const EdgeInsets.all(6),
@@ -5168,7 +5412,7 @@ class _HomeState extends State<Home> {
                       ),
                     ),
                   ),
-                workspaceCounters(stats),
+                if (!focusPlan || page != 0) workspaceCounters(stats),
                 Expanded(
                   child: ExcludeFocus(
                     excluding: eventReadOnly && [1, 2, 5].contains(page),
@@ -5201,7 +5445,7 @@ class _HomeState extends State<Home> {
               ),
             ),
             const SizedBox(width: 16),
-            if (page == 0)
+            if (page == 0 && MediaQuery.sizeOf(context).width >= 1400)
               ValueListenableBuilder<Offset?>(
                 valueListenable: cursorPosition,
                 builder: (_, point, _) {
@@ -5294,6 +5538,7 @@ class _HomeState extends State<Home> {
               'chair' => 'Chaises sans modèle',
               'bench' => 'Bancs sans modèle',
               'pmr' => 'Emplacements PMR sans modèle',
+              'other' => 'Autres mobiliers sans modèle',
               _ => 'Tables sans modèle',
             };
       final key = model != null
@@ -5445,7 +5690,7 @@ class _HomeState extends State<Home> {
     }
   }
 
-  Future<void> arrangeWithOptions() async {
+  Future<void> arrangeWithOptions({String? zoneId}) async {
     if (planReadOnly) {
       toast('Plan verrouillé.');
       return;
@@ -5455,22 +5700,54 @@ class _HomeState extends State<Home> {
     try {
       var corner = p!['arrangementCorner'] ?? arrangementCorners.first;
       final available = parcoursAvailable(p!);
+      var chosenArea = zoneId ?? '';
+      if ((chosenArea == layoutOutside &&
+              !rows(p!, 'items').any(isLayoutArea)) ||
+          (chosenArea != layoutOutside &&
+              !rows(
+                p!,
+                'items',
+              ).any((i) => isLayoutArea(i) && i['id'] == chosenArea))) {
+        chosenArea = '';
+      }
+      var chosenModels =
+          ((zoneId == null
+                      ? layoutSavedSettings(p!, {'area': ''})
+                      : layoutSavedSettings(p!, {'area': zoneId}))['models']
+                  as List?)
+              ?.cast<String>()
+              .toSet() ??
+          tables(p!)
+              .where(
+                (t) => t['kind'] != 'other' && layoutInScope(p!, chosenArea, t),
+              )
+              .map(layoutModelKey)
+              .toSet();
       var mode =
           p!['arrangementMode'] == 'Oblique' &&
               tables(p!).any((t) => t['kind'] == 'table')
           ? 'Oblique'
           : p!['arrangementMode'] == 'Scène' &&
-                tables(p!).any((t) => t['kind'] != 'table')
+                tables(p!)
+                    .any((t) => ['chair', 'bench', 'pmr'].contains(t['kind']))
           ? 'Scène'
           : available && p!['arrangementMode'] == 'Parcours'
           ? 'Parcours'
           : 'Standard';
-      final settings = p!['parcoursSettings'] as Map? ?? {};
+      final remembered = layoutSavedSettings(p!, {'area': chosenArea});
+      if (remembered['mode'] is String) {
+        mode = remembered['mode'];
+      }
+      final compatibleModels = layoutModelsForMode(p!, chosenArea, mode);
+      if (chosenModels.intersection(compatibleModels).isEmpty) {
+        chosenModels = compatibleModels;
+      }
+      final settings = remembered['parcoursSettings'] as Map? ?? {};
       var orientation = settings['orientation'] ?? parcoursOrientations.first;
       var closure = settings['closure'] ?? parcoursClosures.first;
       var circulation = settings['circulation'] ?? 'Fermé';
       var wallLayout = settings['wallLayout'] ?? parcoursWallLayouts.first;
-      var wall = p!['wallSupport'] ?? 'Aucun';
+      var wall = remembered['wallSupport'] ?? p!['wallSupport'] ?? 'Aucun';
       var snapshot = clone(p!);
       final selectedZones = rows(p!, 'items')
           .where(
@@ -5490,8 +5767,35 @@ class _HomeState extends State<Home> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    layoutSelectionControls(
+                      chosenArea,
+                      chosenModels,
+                      (area, models) => update(() {
+                        if (chosenArea != area) {
+                          final saved = layoutSavedSettings(p!, {'area': area});
+                          {
+                            mode = saved['mode'] as String? ?? mode;
+                            final route =
+                                saved['parcoursSettings'] as Map? ?? {};
+                            orientation = route['orientation'] ?? orientation;
+                            closure = route['closure'] ?? closure;
+                            circulation = route['circulation'] ?? circulation;
+                            wallLayout = route['wallLayout'] ?? wallLayout;
+                            wall = saved['wallSupport'] ?? wall;
+                          }
+                        }
+                        chosenArea = area;
+                        chosenModels = models;
+                      }),
+                      expanded: zoneId != null,
+                    ),
+                    const Text(
+                      '3. Quelle disposition ?',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     if (available || tables(p!).isNotEmpty)
                       DropdownButtonFormField<String>(
+                        key: ValueKey('layout-mode-$chosenArea-$mode'),
                         initialValue: mode,
                         isExpanded: true,
                         decoration: const InputDecoration(
@@ -5512,14 +5816,45 @@ class _HomeState extends State<Home> {
                               value: 'Parcours',
                               child: Text('Parcours des exposants en S'),
                             ),
-                          if (tables(p!).any((t) => t['kind'] != 'table'))
+                          if (tables(p!).any(
+                            (t) =>
+                                ['chair', 'bench', 'pmr'].contains(t['kind']),
+                          ))
                             const DropdownMenuItem(
                               value: 'Scène',
                               child: Text('Sièges face à une scène'),
                             ),
                         ],
-                        onChanged: (value) => update(() => mode = value!),
+                        onChanged: (value) => update(() {
+                          mode = value!;
+                          chosenModels = layoutModelsForMode(
+                            p!,
+                            chosenArea,
+                            mode,
+                          );
+                        }),
                       ),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('layout-support-$chosenArea-$wall'),
+                      initialValue: wall,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText:
+                            chosenArea != '' && chosenArea != layoutOutside
+                            ? 'Appui sur les limites de la zone'
+                            : 'Appui sur les murs de la salle',
+                      ),
+                      items: wallModes
+                          .map(
+                            (value) => DropdownMenuItem(
+                              value: value,
+                              child: Text(supportChoiceLabel(value)),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) => update(() => wall = value!),
+                    ),
+                    const SizedBox(height: 12),
                     if (mode == 'Standard')
                       DropdownButtonFormField<String>(
                         isExpanded: true,
@@ -5661,19 +5996,6 @@ class _HomeState extends State<Home> {
                         onChanged: (v) => update(() => closure = v!),
                       ),
                       const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        initialValue: wall,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Appui au mur autorisé',
-                        ),
-                        items: wallModes
-                            .map(
-                              (v) => DropdownMenuItem(value: v, child: Text(v)),
-                            )
-                            .toList(),
-                        onChanged: (v) => update(() => wall = v!),
-                      ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         initialValue: wallLayout,
@@ -5723,19 +6045,27 @@ class _HomeState extends State<Home> {
       final accepted = await Navigator.of(context).push(route);
       await route.completed;
       if (accepted != true || !mounted) return;
+      final layoutSelection = <String, dynamic>{
+        'area': chosenArea,
+        'models': chosenModels.toList(),
+        'previousMode': p!['arrangementMode'] ?? 'Standard',
+        'wallSupport': wall,
+      };
       if (mode == 'Oblique') {
         arrangementDialogOpen = false;
-        await obliqueDisposition();
+        await obliqueDisposition(selection: layoutSelection);
         return;
       }
       if (mode == 'Scène') {
         arrangementDialogOpen = false;
-        await audienceDisposition();
+        await audienceDisposition(selection: layoutSelection);
         return;
       }
       final draft = clone(p!);
+      draft['layoutSelection'] = layoutSelection;
       draft['arrangementCorner'] = corner;
       draft['arrangementMode'] = mode;
+      draft['wallSupport'] = wall;
       if (mode == 'Parcours' && parcoursFurnitureError(draft) != null) {
         await showDialog<void>(
           context: context,
@@ -5817,11 +6147,12 @@ class _HomeState extends State<Home> {
               : mode == 'Parcours'
               ? '$failed tables non intégrées au parcours, placées hors salle en rouge. Vérifier les fermetures, les dimensions et les passages dans Contrôles.'
               : 'Pas assez de place : $failed tables placées hors salle, en rouge. Réduire le nombre de tables ou revoir la salle et les passages.',
+          details: arrangementDetails,
         );
       } catch (error) {
         if (mounted) {
           toast(
-            'Disposition impossible : $error. Le plan précédent est conservé.',
+            'Disposition impossible : ${operationError(error)} Le plan précédent est conservé.',
           );
         }
       } finally {
@@ -5833,14 +6164,11 @@ class _HomeState extends State<Home> {
     }
   }
 
-  void movePlanDrag(Offset delta) {
-    if (dragOrigins.isEmpty) return;
-    dragDx += delta.dx;
-    dragDy += delta.dy;
+  Offset boundedPlanDrag(Offset delta) {
     final origins = dragOrigins.values.toList();
     final minX = origins.map((i) => number(i['x'])).reduce(min);
     final minY = origins.map((i) => number(i['y'])).reduce(min);
-    var dx = max(-minX, dragDx), dy = max(-minY, dragDy);
+    var dx = max(-minX, delta.dx), dy = max(-minY, delta.dy);
     if (origins.length == 1) {
       final origin = origins.single;
       dx = dx.clamp(
@@ -5862,6 +6190,16 @@ class _HomeState extends State<Home> {
         ),
       );
     }
+    return Offset(dx, dy);
+  }
+
+  void movePlanDrag(Offset delta) {
+    if (dragOrigins.isEmpty) return;
+    if (dragAnnotationLabel) {
+      dragPreview.value = delta;
+      return;
+    }
+    final Offset(:dx, :dy) = boundedPlanDrag(delta);
     final moving = rows(
       p!,
       'items',
@@ -5870,13 +6208,15 @@ class _HomeState extends State<Home> {
       item['x'] = number(dragOrigins[item['id']]!['x']) + dx;
       item['y'] = number(dragOrigins[item['id']]!['y']) + dy;
     }
-    dragSnap = magnetismEnabled && !HardwareKeyboard.instance.isAltPressed
+    final snap = magnetismEnabled && !HardwareKeyboard.instance.isAltPressed
         ? magneticSnap(p!, dragOrigins.keys.toSet())
         : const MagneticSnap();
     for (final item in moving) {
-      item['x'] = max(0.0, number(item['x']) + dragSnap.dx);
-      item['y'] = max(0.0, number(item['y']) + dragSnap.dy);
+      item['x'] = max(0.0, number(item['x']) + snap.dx);
+      item['y'] = max(0.0, number(item['y']) + snap.dy);
     }
+    dragSnap.value = snap;
+    dragPreview.value = Offset(dx + snap.dx, dy + snap.dy);
   }
 
   Widget toolFace(IconData icon, {bool active = false, bool enabled = true}) {
@@ -6028,6 +6368,15 @@ class _HomeState extends State<Home> {
                     () => setState(() => magnetismEnabled = !magnetismEnabled),
                     active: magnetismEnabled,
                   ),
+                  planTool(
+                    'pan',
+                    Icons.pan_tool_outlined,
+                    panMode
+                        ? 'Déplacement de la vue — cliquer pour revenir à la sélection'
+                        : 'Déplacer la vue — activer le mode main',
+                    toggleNavigationMode,
+                    active: panMode,
+                  ),
                   planMenu(
                     'select',
                     selectRectangle
@@ -6058,12 +6407,25 @@ class _HomeState extends State<Home> {
                         checked: moveAssembly,
                         child: const Text('Sélection groupée — Ctrl + clic'),
                       ),
+                      const PopupMenuDivider(),
+                      const PopupMenuItem(
+                        value: 'navigation-shortcut',
+                        child: Text('Régler la touche de déplacement…'),
+                      ),
                     ],
-                    (value) => setState(() {
-                      moveAssembly = value == 'group';
-                      selectRectangle = value == 'rectangle';
-                      multiSelect = false;
-                    }),
+                    (value) {
+                      if (value == 'navigation-shortcut') {
+                        navigationSettings();
+                        return;
+                      }
+                      setState(() {
+                        panMode = false;
+                        spacePan.value = false;
+                        moveAssembly = value == 'group';
+                        selectRectangle = value == 'rectangle';
+                        multiSelect = false;
+                      });
+                    },
                   ),
                   planMenu(
                     'display',
@@ -6335,27 +6697,31 @@ class _HomeState extends State<Home> {
         ts = rows(p!, 'items').where((i) => i['id'] == selected).toList();
     final t = ts.isEmpty ? null : ts.first;
     final pending = tables(p!)
-        .where((item) => unplacedTable(p!, item))
+        .where((item) => tableOutsideRoom(p!, item))
         .toList();
-    final drawingWidth = rows(p!, 'items').fold<double>(
+    final drawingBounds = [
+      for (final item in rows(p!, 'items'))
+        furnitureAabb(dragOrigins[item['id']] ?? item),
+    ];
+    final drawingWidth = drawingBounds.fold<double>(
       number(room['width']),
-      (value, item) => max(
+      (value, bounds) => max(
         value,
-        number(item['x']) + number(item['w']) + (pending.isEmpty ? 0 : .3),
+        number(bounds['x']) + number(bounds['w']) + (pending.isEmpty ? 0 : 1.0),
       ),
     );
-    final drawingHeight = rows(p!, 'items').fold<double>(
+    final drawingHeight = drawingBounds.fold<double>(
       number(room['height']),
-      (value, item) => max(
+      (value, bounds) => max(
         value,
-        number(item['y']) + number(item['h']) + (pending.isEmpty ? 0 : .3),
+        number(bounds['y']) + number(bounds['h']) + (pending.isEmpty ? 0 : 1.0),
       ),
     );
     return Column(
       children: [
         heading(
           '${room['name']}',
-          '${room['width']} × ${room['height']} m • glisser un objet ; glisser le fond pour déplacer la vue',
+          '${room['width']} × ${room['height']} m • clic gauche : sélectionner / déplacer ; molette ou ${widget.store.panShortcut} + glisser : déplacer la vue',
           [],
         ),
         selectionSummary(),
@@ -6392,713 +6758,736 @@ class _HomeState extends State<Home> {
                               (constraints.maxHeight - drawingHeight * scale) /
                                   2,
                             );
-                            return InteractiveViewer(
-                              panEnabled: !selectRectangle && !measuring,
-                              onInteractionEnd: (_) {
-                                if (selectRectangle || measuring) return;
-                                setState(() {});
-                                savePlanView();
-                                persist();
-                              },
-                              transformationController: transform,
-                              minScale: .4,
-                              maxScale: 5,
-                              boundaryMargin: const EdgeInsets.all(500),
-                              child: Center(
-                                child: MouseRegion(
-                                  onExit: (_) => cursorPosition.value = null,
-                                  child: Listener(
-                                    onPointerDown: (event) {
-                                      additiveClick = HardwareKeyboard
-                                          .instance
-                                          .isControlPressed;
-                                      if (event.buttons == 2) {
-                                        planBackgroundContext(event);
-                                      }
-                                    },
-                                    onPointerHover: (event) =>
-                                        cursorPosition.value =
-                                            event.localPosition / scale,
-                                    onPointerMove: (event) =>
-                                        cursorPosition.value =
-                                            event.localPosition / scale,
+                            Widget furnitureLayer(
+                              Json i,
+                            ) => positionedFurniture(
+                              p!,
+                              i,
+                              geometry,
+                              scale,
+                              Positioned(
+                                left: number(i['x']) * scale,
+                                top: number(i['y']) * scale,
+                                child: GestureDetector(
+                                  key: ValueKey('plan-item-${i['id']}'),
+                                  behavior: i['kind'] == 'zone'
+                                      ? HitTestBehavior.opaque
+                                      : HitTestBehavior.deferToChild,
+                                  onTap: () => selectPlanItem(
+                                    i,
+                                    toggleHandles: true,
+                                    additive: multiSelect || additiveClick,
+                                  ),
+                                  onDoubleTap: planReadOnly
+                                      ? null
+                                      : () => itemEdit(i),
+                                  onSecondaryTapDown: (d) =>
+                                      planContextMenu(d.globalPosition, i),
+                                  dragStartBehavior: DragStartBehavior.down,
+                                  onPanStart: (d) =>
+                                      startSelectionDrag(i, d.globalPosition),
+                                  onPanUpdate: (d) {
+                                    if (i['fixed'] == true || dragBlocked) {
+                                      return;
+                                    }
+                                    movePlanDrag(
+                                      planDragDelta(d.globalPosition),
+                                    );
+                                  },
+                                  onPanEnd: (_) => finishSelectionDrag(),
+                                  onPanCancel: cancelPlanDrag,
+                                  child: Opacity(
+                                    opacity:
+                                        i['kind'] == 'table' &&
+                                            !tableMatchesFilter(
+                                              p!,
+                                              i,
+                                              planFilter,
+                                              geometry,
+                                            ) &&
+                                            !conflicts.contains(i['id'])
+                                        ? .22
+                                        : 1,
                                     child: SizedBox(
-                                      key: planCanvasSurfaceKey,
-                                      width: drawingWidth * scale,
-                                      height: drawingHeight * scale,
-                                      child: Stack(
-                                        key: const ValueKey('plan-canvas'),
-                                        clipBehavior: Clip.none,
-                                        children: orderedPlanWidgets([
-                                          Positioned(
-                                            left: 0,
-                                            top: 0,
-                                            width:
-                                                number(room['width']) * scale,
-                                            height:
-                                                number(room['height']) * scale,
-                                            child: CustomPaint(
-                                              painter: GridPainter(
-                                                scale,
-                                                roomPolygon(room),
-                                                dark: widget.darkMode,
-                                              ),
-                                            ),
-                                          ),
-                                          ...annotationPlanWidgets(
-                                            scale,
-                                            foreground: false,
-                                          ),
-                                          if (routeVisible &&
-                                              parcoursPaths(
-                                                p!,
-                                                allowStale: true,
-                                              ).isNotEmpty)
-                                            Positioned.fill(
-                                              child: IgnorePointer(
-                                                child: CustomPaint(
-                                                  painter: ParcoursPainter(
-                                                    p!,
-                                                    scale,
-                                                    dark: widget.darkMode,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          if (pending.isNotEmpty)
-                                            Positioned(
-                                              left:
-                                                  (number(room['width']) +
-                                                      max(
-                                                        .6,
-                                                        number(p!['aisle']),
-                                                      )) *
-                                                  scale,
-                                              top: 0,
-                                              child: const Text(
-                                                'Hors salle : manque de place',
-                                                style: TextStyle(
-                                                  color: Colors.red,
-                                                  fontSize: 10,
-                                                ),
-                                              ),
-                                            ),
-                                          ...planPaintOrder(p!)
-                                              .where(
-                                                (i) => !isPlanAnnotation(i),
-                                              )
-                                              .map(
-                                                (i) => positionedFurniture(
+                                      width: number(i['w']) * scale,
+                                      height: number(i['h']) * scale,
+                                      child: CustomPaint(
+                                        painter: ItemPainter(
+                                          i,
+                                          i['id'] == selected ||
+                                              selectedObjects.contains(
+                                                i['id'],
+                                              ) ||
+                                              (i['kind'] == 'table' &&
+                                                  selectedTables.contains(
+                                                    i['id'],
+                                                  )),
+                                          conflict: conflicts.contains(i['id']),
+                                          occupied: counts[i['id']] ?? 0,
+                                          capacity: isSeatingFurniture(i)
+                                              ? usableSeatCapacity(
                                                   p!,
                                                   i,
                                                   geometry,
-                                                  scale,
-                                                  Positioned(
-                                                    left:
-                                                        number(i['x']) * scale,
-                                                    top: number(i['y']) * scale,
-                                                    child: GestureDetector(
-                                                      key: ValueKey(
-                                                        'plan-item-${i['id']}',
-                                                      ),
-                                                      behavior:
-                                                          i['kind'] == 'zone'
-                                                          ? HitTestBehavior
-                                                                .opaque
-                                                          : HitTestBehavior
-                                                                .deferToChild,
-                                                      onTap: () =>
-                                                          selectPlanItem(
-                                                            i,
-                                                            toggleHandles: true,
-                                                            additive:
-                                                                multiSelect ||
-                                                                additiveClick,
-                                                          ),
-                                                      onDoubleTap: planReadOnly
-                                                          ? null
-                                                          : () => itemEdit(i),
-                                                      onSecondaryTapDown: (d) =>
-                                                          planContextMenu(
-                                                            d.globalPosition,
-                                                            i,
-                                                          ),
-                                                      onPanStart: (_) {
-                                                        dragBlocked =
-                                                            planReadOnly ||
-                                                            i['fixed'] == true;
-                                                        if (!planReadOnly &&
-                                                            i['fixed'] !=
-                                                                true) {
-                                                          if (!selectedTables
-                                                              .contains(
-                                                                i['id'],
-                                                              )) {
-                                                            selectPlanItem(i);
-                                                          }
-                                                          selected = i['id'];
-                                                          if (moveAssembly &&
-                                                              i['kind'] ==
-                                                                  'table') {
-                                                            final geo =
-                                                                PlanGeometry(
-                                                                  p!,
-                                                                  rows(
-                                                                    p!,
-                                                                    'items',
-                                                                  ),
-                                                                );
-                                                            selectedTables.addAll(
-                                                              tables(p!)
-                                                                  .where(
-                                                                    (
-                                                                      other,
-                                                                    ) => geo
-                                                                        .sameAssembly(
-                                                                          i,
-                                                                          other,
-                                                                        ),
-                                                                  )
-                                                                  .map(
-                                                                    (other) =>
-                                                                        other['id']
-                                                                            as String,
-                                                                  ),
-                                                            );
-                                                          }
-                                                          draggingTables =
-                                                              isSeatingFurniture(
-                                                                i,
-                                                              )
-                                                              ? {...selectedTables}
-                                                              : {};
-                                                          if (draggingTables
-                                                                      .length >
-                                                                  1 &&
-                                                              tables(p!).any(
-                                                                (t) =>
-                                                                    draggingTables
-                                                                        .contains(
-                                                                          t['id'],
-                                                                        ) &&
-                                                                    t['fixed'] ==
-                                                                        true,
-                                                              )) {
-                                                            draggingTables
-                                                                .clear();
-                                                            dragBlocked = true;
-                                                            toast(
-                                                              'Déverrouiller les tables de cet ensemble.',
-                                                            );
-                                                            return;
-                                                          }
-                                                          checkpoint();
-                                                          final ids =
-                                                              draggingTables
-                                                                  .isEmpty
-                                                              ? {
-                                                                  i['id']
-                                                                      as String,
-                                                                }
-                                                              : draggingTables;
-                                                          dragOrigins.clear();
-                                                          for (final item
-                                                              in rows(
-                                                                p!,
-                                                                'items',
-                                                              ).where(
-                                                                (v) => ids
-                                                                    .contains(
-                                                                      v['id'],
-                                                                    ),
-                                                              )) {
-                                                            dragOrigins[item['id']] =
-                                                                clone(item);
-                                                            item.remove(
-                                                              'unplacedByArrangement',
-                                                            );
-                                                          }
-                                                          dragDx = dragDy = 0;
-                                                          dragSnap =
-                                                              const MagneticSnap();
-                                                        }
-                                                      },
-                                                      onPanUpdate: (d) {
-                                                        if (i['fixed'] ==
-                                                                true ||
-                                                            dragBlocked) {
-                                                          return;
-                                                        }
-                                                        setState(
-                                                          () => movePlanDrag(
-                                                            d.delta / scale,
-                                                          ),
-                                                        );
-                                                      },
-                                                      onPanEnd: (_) {
-                                                        if (dragBlocked) return;
-                                                        setState(() {
-                                                          movePlanDrag(
-                                                            Offset.zero,
-                                                          );
-                                                          dragSnap =
-                                                              const MagneticSnap();
-                                                        });
-                                                        persist();
-                                                      },
-                                                      onPanCancel: () {
-                                                        if (dragBlocked ||
-                                                            dragOrigins
-                                                                .isEmpty) {
-                                                          return;
-                                                        }
-                                                        setState(
-                                                          () => dragSnap =
-                                                              const MagneticSnap(),
-                                                        );
-                                                        persist();
-                                                      },
-                                                      child: Opacity(
-                                                        opacity:
-                                                            i['kind'] ==
-                                                                    'table' &&
-                                                                !tableMatchesFilter(
-                                                                  p!,
-                                                                  i,
-                                                                  planFilter,
-                                                                  geometry,
-                                                                ) &&
-                                                                !conflicts
-                                                                    .contains(
-                                                                      i['id'],
-                                                                    )
-                                                            ? .22
-                                                            : 1,
-                                                        child: SizedBox(
-                                                          width:
-                                                              number(i['w']) *
-                                                              scale,
-                                                          height:
-                                                              number(i['h']) *
-                                                              scale,
-                                                          child: CustomPaint(
-                                                            painter: ItemPainter(
+                                                )
+                                              : 0,
+                                        ),
+                                        child: Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            if (furnitureUse(i) ==
+                                                furnitureUses[1])
+                                              Positioned.fill(
+                                                child: IgnorePointer(
+                                                  child: CustomPaint(
+                                                    painter:
+                                                        StandPortionsPainter(
+                                                          p!,
+                                                          i,
+                                                          showNames:
+                                                              showPlaceLabels,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                            if (i['kind'] == 'bench' ||
+                                                i['kind'] == 'pmr')
+                                              Positioned.fill(
+                                                child: IgnorePointer(
+                                                  child: SeatNumbers(p!, i),
+                                                ),
+                                              ),
+                                            if (isSeatingFurniture(i) &&
+                                                furnitureUse(i) ==
+                                                    furnitureUses.first &&
+                                                showPlaceLabels)
+                                              Positioned.fill(
+                                                child: IgnorePointer(
+                                                  child: ValueListenableBuilder<Matrix4>(
+                                                    valueListenable: transform,
+                                                    builder:
+                                                        (
+                                                          _,
+                                                          matrix,
+                                                          child,
+                                                        ) => CustomPaint(
+                                                          painter: PlaceLabelsPainter(
+                                                            geometry.view(i),
+                                                            tablePlaceLabels(
+                                                              p!,
                                                               i,
-                                                              i['id'] ==
-                                                                      selected ||
-                                                                  selectedObjects
-                                                                      .contains(
-                                                                        i['id'],
-                                                                      ) ||
-                                                                  (i['kind'] ==
-                                                                          'table' &&
-                                                                      selectedTables
-                                                                          .contains(
-                                                                            i['id'],
-                                                                          )),
-                                                              conflict:
-                                                                  conflicts
-                                                                      .contains(
-                                                                        i['id'],
-                                                                      ),
-                                                              occupied:
-                                                                  counts[i['id']] ??
+                                                              geometry,
+                                                            ),
+                                                            geometry.blocked[i['id']] ??
+                                                                {},
+                                                            scale,
+                                                            scale *
+                                                                    matrix
+                                                                        .getMaxScaleOnAxis() >=
+                                                                85,
+                                                          ),
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                            if (i['kind'] == 'table' &&
+                                                adaptedPlaces(i).isNotEmpty)
+                                              ...adaptedPlaces(geometry.view(i))
+                                                  .where(
+                                                    (a) =>
+                                                        a['slot'] <
+                                                        geometry.capacity(i),
+                                                  )
+                                                  .map((a) {
+                                                    final points =
+                                                        placeLabelPositions(
+                                                          geometry.view(i),
+                                                          geometry.capacity(i),
+                                                          geometry.blocked[i['id']] ??
+                                                              {},
+                                                        );
+                                                    if (a['slot'] >=
+                                                        points.length) {
+                                                      return const SizedBox.shrink();
+                                                    }
+                                                    final point =
+                                                        points[a['slot']];
+                                                    return Positioned(
+                                                      left:
+                                                          (point.x * scale - 7)
+                                                              .clamp(
+                                                                0,
+                                                                max(
                                                                   0,
-                                                              capacity:
-                                                                  isSeatingFurniture(
-                                                                    i,
-                                                                  )
-                                                                  ? usableSeatCapacity(
-                                                                      p!,
-                                                                      i,
-                                                                    )
-                                                                  : 0,
-                                                            ),
-                                                            child: Stack(
-                                                              clipBehavior:
-                                                                  Clip.none,
-                                                              children: [
-                                                                if (furnitureUse(
-                                                                      i,
-                                                                    ) ==
-                                                                    furnitureUses[1])
-                                                                  Positioned.fill(
-                                                                    child: IgnorePointer(
-                                                                      child: CustomPaint(
-                                                                        painter: StandPortionsPainter(
-                                                                          p!,
-                                                                          i,
-                                                                          showNames:
-                                                                              showPlaceLabels,
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                  ),
-                                                                if (i['kind'] ==
-                                                                        'bench' ||
-                                                                    i['kind'] ==
-                                                                        'pmr')
-                                                                  Positioned.fill(
-                                                                    child: IgnorePointer(
-                                                                      child:
-                                                                          SeatNumbers(
-                                                                            p!,
-                                                                            i,
-                                                                          ),
-                                                                    ),
-                                                                  ),
-                                                                if (isSeatingFurniture(
-                                                                      i,
-                                                                    ) &&
-                                                                    furnitureUse(
-                                                                          i,
-                                                                        ) ==
-                                                                        furnitureUses
-                                                                            .first &&
-                                                                    showPlaceLabels)
-                                                                  Positioned.fill(
-                                                                    child: IgnorePointer(
-                                                                      child: ValueListenableBuilder<Matrix4>(
-                                                                        valueListenable:
-                                                                            transform,
-                                                                        builder: (_, matrix, child) => CustomPaint(
-                                                                          painter: PlaceLabelsPainter(
-                                                                            geometry.view(
-                                                                              i,
-                                                                            ),
-                                                                            tablePlaceLabels(
-                                                                              p!,
-                                                                              i,
-                                                                              geometry,
-                                                                            ),
-                                                                            geometry.blocked[i['id']] ??
-                                                                                {},
-                                                                            scale,
-                                                                            scale * matrix.getMaxScaleOnAxis() >=
-                                                                                85,
-                                                                          ),
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                  ),
-                                                                if (i['kind'] ==
-                                                                        'table' &&
-                                                                    adaptedPlaces(
-                                                                      i,
-                                                                    ).isNotEmpty)
-                                                                  ...adaptedPlaces(
-                                                                    geometry
-                                                                        .view(
-                                                                          i,
-                                                                        ),
-                                                                  ).where((a) => a['slot'] < geometry.capacity(i)).map((
-                                                                    a,
-                                                                  ) {
-                                                                    final points = placeLabelPositions(
-                                                                      geometry
-                                                                          .view(
-                                                                            i,
-                                                                          ),
-                                                                      geometry
-                                                                          .capacity(
-                                                                            i,
-                                                                          ),
-                                                                      geometry.blocked[i['id']] ??
-                                                                          {},
-                                                                    );
-                                                                    if (a['slot'] >=
-                                                                        points
-                                                                            .length) {
-                                                                      return const SizedBox.shrink();
-                                                                    }
-                                                                    final point =
-                                                                        points[a['slot']];
-                                                                    return Positioned(
-                                                                      left: (point.x * scale - 7).clamp(
-                                                                        0,
-                                                                        max(
-                                                                          0,
-                                                                          number(i['w']) * scale -
-                                                                              14,
-                                                                        ),
-                                                                      ),
-                                                                      top: (point.y * scale - 7).clamp(
-                                                                        0,
-                                                                        max(
-                                                                          0,
-                                                                          number(i['h']) * scale -
-                                                                              14,
-                                                                        ),
-                                                                      ),
-                                                                      child: Tooltip(
-                                                                        message:
-                                                                            'Place ${a['slot'] + 1} adaptée : ${a['width']} × ${a['depth']} m',
-                                                                        child: const Icon(
-                                                                          Icons
-                                                                              .accessible,
-                                                                          color: Color(
-                                                                            0xff1565c0,
-                                                                          ),
-                                                                          size:
-                                                                              14,
-                                                                        ),
-                                                                      ),
-                                                                    );
-                                                                  }),
-                                                                if (i['kind'] ==
-                                                                    'table')
-                                                                  Positioned(
-                                                                    bottom: 2,
-                                                                    left: 3,
-                                                                    right: 3,
-                                                                    child: Wrap(
-                                                                      spacing:
-                                                                          3,
-                                                                      runSpacing:
-                                                                          2,
-                                                                      children: [
-                                                                        ...tableMarkers(
-                                                                          p!,
-                                                                          i['id']
-                                                                              as String,
-                                                                        ).map(
-                                                                          (
-                                                                            name,
-                                                                          ) => Tooltip(
-                                                                            message:
-                                                                                name,
-                                                                            child: PlanMarker(
-                                                                              name: name,
-                                                                              color: markerColors[name]!,
-                                                                            ),
-                                                                          ),
-                                                                        ),
-                                                                      ],
-                                                                    ),
-                                                                  ),
-                                                                if (conflicts
-                                                                    .contains(
-                                                                      i['id'],
-                                                                    ))
-                                                                  const Positioned(
-                                                                    top: -12,
-                                                                    right: -8,
-                                                                    child: Tooltip(
-                                                                      message: 'Conflit : chevauchement, dégagement ou limite de salle. Voir Contrôles.',
-                                                                      child: Icon(
-                                                                        Icons
-                                                                            .warning_amber,
-                                                                        color: Colors
-                                                                            .red,
-                                                                        size:
-                                                                            16,
-                                                                      ),
-                                                                    ),
-                                                                  ),
-                                                                IgnorePointer(
-                                                                  child: Center(
-                                                                    child: Padding(
-                                                                      padding:
-                                                                          const EdgeInsets.all(
-                                                                            2,
-                                                                          ),
-                                                                      child: FittedBox(
-                                                                        fit: BoxFit
-                                                                            .scaleDown,
-                                                                        child: Text(
-                                                                          isSeatingFurniture(i)
-                                                                              ? furnitureUse(i) == furnitureUses[1] && standPortions(p!, i['id']).isNotEmpty
-                                                                                    ? ''
-                                                                                    : furniturePlanLabel(p!, i)
-                                                                              : '${i['label']}',
-                                                                          textAlign:
-                                                                              TextAlign.center,
-                                                                          style: TextStyle(
-                                                                            fontSize: max(
-                                                                              8,
-                                                                              min(
-                                                                                12,
-                                                                                scale * .2,
-                                                                              ),
-                                                                            ),
-                                                                            fontWeight:
-                                                                                FontWeight.bold,
-                                                                            color:
-                                                                                widget.darkMode &&
-                                                                                    i['kind'] == 'zone' &&
-                                                                                    [
-                                                                                      'Invisible',
-                                                                                      'Contour seul',
-                                                                                    ].contains(i['zoneFill'])
-                                                                                ? Theme.of(context).colorScheme.onSurface
-                                                                                : const Color(0xff123c38),
-                                                                          ),
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                  ),
+                                                                  number(i['w']) *
+                                                                          scale -
+                                                                      14,
                                                                 ),
-                                                              ],
+                                                              ),
+                                                      top: (point.y * scale - 7)
+                                                          .clamp(
+                                                            0,
+                                                            max(
+                                                              0,
+                                                              number(i['h']) *
+                                                                      scale -
+                                                                  14,
                                                             ),
                                                           ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                          ...annotationPlanWidgets(
-                                            scale,
-                                            foreground: true,
-                                          ),
-                                          if (dragSnap.active)
-                                            Positioned.fill(
-                                              child: IgnorePointer(
-                                                child: CustomPaint(
-                                                  painter: MagneticGuidePainter(
-                                                    dragSnap.guides,
-                                                    scale,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          if (dragSnap.active)
-                                            Positioned(
-                                              top: 8,
-                                              right: 8,
-                                              child: IgnorePointer(
-                                                child: Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 4,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: Theme.of(context)
-                                                        .colorScheme
-                                                        .surface,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          4,
-                                                        ),
-                                                  ),
-                                                  child: Text(
-                                                    dragSnap.label!,
-                                                    style: TextStyle(
-                                                      color: Theme.of(context)
-                                                          .colorScheme
-                                                          .onSurface,
-                                                      fontSize: 11,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          if (selectRectangle && !measuring)
-                                            Positioned.fill(
-                                              child: Listener(
-                                                behavior:
-                                                    HitTestBehavior.opaque,
-                                                onPointerDown: (d) {
-                                                  if (d.buttons !=
-                                                      kPrimaryMouseButton) {
-                                                    return;
-                                                  }
-                                                  selectionStart =
-                                                      selectionEnd =
-                                                          d.localPosition /
-                                                          scale;
-                                                  selectionBase =
-                                                      HardwareKeyboard
-                                                          .instance
-                                                          .isControlPressed
-                                                      ? selectedPlanIds()
-                                                      : <String>{};
-                                                  selectionRectangle.value =
-                                                      Rect.fromPoints(
-                                                        d.localPosition,
-                                                        d.localPosition,
-                                                      );
-                                                },
-                                                onPointerMove: (d) {
-                                                  if (selectionStart == null) {
-                                                    return;
-                                                  }
-                                                  selectionEnd =
-                                                      d.localPosition / scale;
-                                                  selectionRectangle.value =
-                                                      Rect.fromPoints(
-                                                        selectionStart! * scale,
-                                                        d.localPosition,
-                                                      );
-                                                },
-                                                onPointerUp: (_) =>
-                                                    endRectanglePointer(),
-                                                onPointerCancel: (_) {
-                                                  selectionStart =
-                                                      selectionEnd = null;
-                                                  selectionRectangle.value =
-                                                      null;
-                                                },
-                                                child: GestureDetector(
-                                                  behavior:
-                                                      HitTestBehavior.opaque,
-                                                  onPanStart: (_) {},
-                                                  onPanUpdate: (_) {},
-                                                  onPanEnd: (_) =>
-                                                      finishRectangleSelection(),
-                                                  onTap:
-                                                      finishRectangleSelection,
-                                                  onDoubleTap:
-                                                      rectangleDoubleClick,
-                                                  child: RepaintBoundary(
-                                                    child: CustomPaint(
-                                                      painter:
-                                                          SelectionRectanglePainter(
-                                                            selectionRectangle,
+                                                      child: Tooltip(
+                                                        message:
+                                                            'Place ${a['slot'] + 1} adaptée : ${a['width']} × ${a['depth']} m',
+                                                        child: const Icon(
+                                                          Icons.accessible,
+                                                          color: Color(
+                                                            0xff1565c0,
                                                           ),
+                                                          size: 14,
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }),
+                                            if (i['kind'] == 'table')
+                                              Positioned(
+                                                bottom: 2,
+                                                left: 3,
+                                                right: 3,
+                                                child: Wrap(
+                                                  spacing: 3,
+                                                  runSpacing: 2,
+                                                  children: [
+                                                    ...tableMarkers(
+                                                      p!,
+                                                      i['id'] as String,
+                                                    ).map(
+                                                      (name) => Tooltip(
+                                                        message: name,
+                                                        child: PlanMarker(
+                                                          name: name,
+                                                          color:
+                                                              markerColors[name]!,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            if (conflicts.contains(i['id']))
+                                              const Positioned(
+                                                top: -12,
+                                                right: -8,
+                                                child: Tooltip(
+                                                  message: 'Conflit : chevauchement, dégagement ou limite de salle. Voir Contrôles.',
+                                                  child: Icon(
+                                                    Icons.warning_amber,
+                                                    color: Colors.red,
+                                                    size: 16,
+                                                  ),
+                                                ),
+                                              ),
+                                            IgnorePointer(
+                                              child: Center(
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(
+                                                    2,
+                                                  ),
+                                                  child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Text(
+                                                      isSeatingFurniture(i)
+                                                          ? furnitureUse(i) ==
+                                                                        furnitureUses[1] &&
+                                                                    standPortions(
+                                                                      p!,
+                                                                      i['id'],
+                                                                    ).isNotEmpty
+                                                                ? ''
+                                                                : furniturePlanLabel(
+                                                                    p!,
+                                                                    i,
+                                                                    geometry,
+                                                                  )
+                                                          : '${i['label']}',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: TextStyle(
+                                                        fontSize: max(
+                                                          8,
+                                                          min(12, scale * .2),
+                                                        ),
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color:
+                                                            widget.darkMode &&
+                                                                i['kind'] ==
+                                                                    'zone' &&
+                                                                [
+                                                                  'Invisible',
+                                                                  'Contour seul',
+                                                                ].contains(
+                                                                  i['zoneFill'],
+                                                                )
+                                                            ? Theme.of(context)
+                                                                  .colorScheme
+                                                                  .onSurface
+                                                            : const Color(
+                                                                0xff123c38,
+                                                              ),
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
                                               ),
                                             ),
-                                          if (t != null &&
-                                              !planReadOnly &&
-                                              !rotationModeActive &&
-                                              canResizePlanObject(t) &&
-                                              !measuring)
-                                            ...objectResizeHandles(t, scale),
-                                          ...annotationResizeHandles(scale),
-                                          ...planRotationControls(scale),
-                                          if (measuring)
-                                            Positioned.fill(
-                                              child: GestureDetector(
-                                                key: const ValueKey(
-                                                  'distance-overlay',
-                                                ),
-                                                behavior:
-                                                    HitTestBehavior.opaque,
-                                                onTapDown: (d) => setState(() {
-                                                  final point =
-                                                      d.localPosition / scale;
-                                                  if (measureStart == null ||
-                                                      measureEnd != null) {
-                                                    measureStart = point;
-                                                    measureEnd = null;
-                                                  } else {
-                                                    measureEnd = point;
-                                                  }
-                                                }),
-                                                child: CustomPaint(
-                                                  painter: DistancePainter(
-                                                    measureStart,
-                                                    measureEnd,
-                                                    scale,
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                            final staticLayers = orderedPlanWidgets([
+                              Positioned.fill(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onSecondaryTapDown: (d) =>
+                                      planContextMenu(d.globalPosition),
+                                  child: Align(
+                                    alignment: Alignment.topLeft,
+                                    child: CustomPaint(
+                                      size: Size(
+                                        number(room['width']) * scale,
+                                        number(room['height']) * scale,
+                                      ),
+                                      painter: GridPainter(
+                                        scale,
+                                        roomPolygon(room),
+                                        dark: widget.darkMode,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              ...annotationPlanWidgets(
+                                scale,
+                                foreground: false,
+                              ),
+                              if (routeVisible &&
+                                  parcoursPaths(
+                                    p!,
+                                    allowStale: true,
+                                  ).isNotEmpty)
+                                Positioned.fill(
+                                  key: const ValueKey('plan-visitor-route'),
+                                  child: IgnorePointer(
+                                    child: RepaintBoundary(
+                                      child: CustomPaint(
+                                        painter: ParcoursPainter(
+                                          p!,
+                                          scale,
+                                          dark: widget.darkMode,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (pending.isNotEmpty)
+                                Positioned(
+                                  left:
+                                      (number(room['width']) +
+                                          max(.6, number(p!['aisle']))) *
+                                      scale,
+                                  top: 0,
+                                  child: const Text(
+                                    'Hors salle : manque de place',
+                                    style: TextStyle(
+                                      color: Colors.red,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                ),
+                              for (final item in planPaintOrder(p!))
+                                if (!isPlanAnnotation(item))
+                                  furnitureLayer(item),
+                              ...annotationPlanWidgets(scale, foreground: true),
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: ValueListenableBuilder<MagneticSnap>(
+                                    valueListenable: dragSnap,
+                                    builder: (context, snap, _) => Stack(
+                                      children: [
+                                        if (snap.active)
+                                          Positioned.fill(
+                                            child: CustomPaint(
+                                              painter: MagneticGuidePainter(
+                                                snap.guides,
+                                                scale,
+                                              ),
+                                            ),
+                                          ),
+                                        if (snap.active)
+                                          Positioned(
+                                            top: 8,
+                                            right: 8,
+                                            child: Material(
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 4,
+                                                    ),
+                                                child: Text(
+                                                  snap.label!,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
                                                   ),
                                                 ),
                                               ),
                                             ),
-                                        ]),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (selectRectangle && !measuring)
+                                Positioned.fill(
+                                  child: Listener(
+                                    behavior: HitTestBehavior.opaque,
+                                    onPointerDown: (d) {
+                                      if (d.buttons != kPrimaryMouseButton) {
+                                        return;
+                                      }
+                                      selectionStart = selectionEnd =
+                                          d.localPosition / scale;
+                                      final label = informativeLabelAt(
+                                        selectionStart!,
+                                      );
+                                      rectangleLabelDrag = label != null;
+                                      final hit =
+                                          label ?? planItemAt(selectionStart!);
+                                      rectangleDragItem =
+                                          hit != null &&
+                                              (selectedPlanIds().contains(
+                                                    hit['id'],
+                                                  ) ||
+                                                  (hit['kind'] != 'zone' &&
+                                                      !HardwareKeyboard
+                                                          .instance
+                                                          .isControlPressed))
+                                          ? hit
+                                          : null;
+                                      rectanglePointerOrigin = d.position;
+
+                                      selectionBase =
+                                          HardwareKeyboard
+                                              .instance
+                                              .isControlPressed
+                                          ? selectedPlanIds()
+                                          : <String>{};
+                                      selectionRectangle.value =
+                                          Rect.fromPoints(
+                                            d.localPosition,
+                                            d.localPosition,
+                                          );
+                                    },
+                                    onPointerMove: (d) {
+                                      if (rectangleDragItem != null &&
+                                          dragOrigins.isNotEmpty) {
+                                        if (!dragBlocked) {
+                                          movePlanDrag(
+                                            planDragDelta(d.position),
+                                          );
+                                        }
+                                        return;
+                                      }
+                                      if (selectionStart == null) return;
+                                      selectionEnd = d.localPosition / scale;
+                                      selectionRectangle.value =
+                                          Rect.fromPoints(
+                                            selectionStart! * scale,
+                                            d.localPosition,
+                                          );
+                                    },
+                                    onPointerUp: (_) {
+                                      if (rectangleDragItem != null &&
+                                          dragOrigins.isNotEmpty) {
+                                        finishSelectionDrag();
+                                        selectionStart = selectionEnd = null;
+                                        selectionRectangle.value = null;
+                                      } else {
+                                        endRectanglePointer();
+                                      }
+                                      rectangleDragItem = null;
+                                    },
+                                    onPointerCancel: (_) {
+                                      if (rectangleDragItem != null) {
+                                        cancelPlanDrag();
+                                      }
+                                      rectangleDragItem = null;
+                                      selectionStart = selectionEnd = null;
+                                      selectionRectangle.value = null;
+                                    },
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      dragStartBehavior: DragStartBehavior.down,
+                                      onPanStart: (_) {
+                                        final item = rectangleDragItem;
+                                        if (item == null) return;
+                                        startSelectionDrag(
+                                          item,
+                                          rectanglePointerOrigin,
+                                          labelOnly: rectangleLabelDrag,
+                                        );
+                                        if (dragBlocked) {
+                                          selectionStart = selectionEnd = null;
+                                          rectangleDragItem = null;
+                                        }
+                                        selectionRectangle.value = null;
+                                      },
+                                      onPanUpdate: (d) {
+                                        if (rectangleDragItem != null &&
+                                            !dragBlocked) {
+                                          movePlanDrag(
+                                            planDragDelta(d.globalPosition),
+                                          );
+                                        }
+                                      },
+                                      onPanEnd: (_) =>
+                                          finishRectangleSelection(),
+                                      onTap: finishRectangleSelection,
+                                      onDoubleTap: rectangleDoubleClick,
+                                      onSecondaryTapDown: (d) =>
+                                          planContextMenu(
+                                            d.globalPosition,
+                                            planItemAt(d.localPosition / scale),
+                                          ),
+                                      child: MouseRegion(
+                                        onHover: (event) {
+                                          final item = planItemAt(
+                                            event.localPosition / scale,
+                                          );
+                                          rectangleTooltip.value = item == null
+                                              ? ''
+                                              : furnitureTooltip(
+                                                  p!,
+                                                  item,
+                                                  geometry,
+                                                );
+                                        },
+                                        onExit: (_) =>
+                                            rectangleTooltip.value = '',
+                                        child: ValueListenableBuilder<String>(
+                                          valueListenable: rectangleTooltip,
+                                          builder: (_, message, child) =>
+                                              Tooltip(
+                                                message: message,
+                                                waitDuration: const Duration(
+                                                  milliseconds: 450,
+                                                ),
+                                                child: child,
+                                              ),
+                                          child: RepaintBoundary(
+                                            child: CustomPaint(
+                                              painter:
+                                                  SelectionRectanglePainter(
+                                                    selectionRectangle,
+                                                  ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (measuring)
+                                Positioned.fill(
+                                  child: GestureDetector(
+                                    key: const ValueKey('distance-overlay'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTapDown: (d) => setState(() {
+                                      final point = d.localPosition / scale;
+                                      if (measureStart == null ||
+                                          measureEnd != null) {
+                                        measureStart = point;
+                                        measureEnd = null;
+                                      } else {
+                                        measureEnd = point;
+                                      }
+                                    }),
+                                    child: CustomPaint(
+                                      painter: DistancePainter(
+                                        measureStart,
+                                        measureEnd,
+                                        scale,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ]);
+                            Widget buildPlanCanvas(
+                              BuildContext context,
+                              Widget? child,
+                            ) {
+                              final changedIds = {
+                                if (resizeOrigin != null) resizeOrigin!['id'],
+                                for (final origin
+                                    in rotationDrag?.origins ?? const <Json>[])
+                                  origin['id'],
+                              };
+                              final changedAnnotations =
+                                  <String, Map<Key?, Widget>>{};
+                              return Stack(
+                                key: const ValueKey('plan-canvas'),
+                                clipBehavior: Clip.none,
+                                children: [
+                                  for (final layer in staticLayers)
+                                    geometryPreviewLayer(
+                                      layer,
+                                      changedIds,
+                                      changedAnnotations,
+                                      scale,
+                                      furnitureLayer,
+                                    ),
+                                  if (t != null &&
+                                      !planReadOnly &&
+                                      !rotationModeActive &&
+                                      canResizePlanObject(t) &&
+                                      !measuring)
+                                    ...objectResizeHandles(t, scale),
+                                  ...annotationResizeHandles(scale),
+                                  ...planRotationControls(scale),
+                                ],
+                              );
+                            }
+
+                            return Listener(
+                              key: const ValueKey('plan-view-navigation'),
+                              behavior: HitTestBehavior.translucent,
+                              onPointerDown: (event) {
+                                if (event.buttons == kMiddleMouseButton ||
+                                    (spacePan.value &&
+                                        event.buttons == kPrimaryMouseButton)) {
+                                  viewPanPointer = event.pointer;
+                                } else if (event.buttons ==
+                                        kPrimaryMouseButton &&
+                                    selectRectangle) {
+                                  final canvas =
+                                      planCanvasSurfaceKey.currentContext!
+                                              .findRenderObject()
+                                          as RenderBox;
+                                  final local = canvas.globalToLocal(
+                                    event.position,
+                                  );
+                                  if (!(Offset.zero & canvas.size).contains(
+                                    local,
+                                  )) {
+                                    exteriorSelectionPointer = event.pointer;
+                                    selectionStart = selectionEnd =
+                                        local / scale;
+                                    selectionBase =
+                                        HardwareKeyboard
+                                            .instance
+                                            .isControlPressed
+                                        ? selectedPlanIds()
+                                        : <String>{};
+                                    selectionRectangle.value = Rect.fromPoints(
+                                      local,
+                                      local,
+                                    );
+                                  }
+                                }
+                              },
+                              onPointerMove: (event) {
+                                if (exteriorSelectionPointer == event.pointer &&
+                                    selectionStart != null) {
+                                  selectionEnd = planPointer(
+                                    event.position,
+                                    scale,
+                                  );
+                                  selectionRectangle.value = Rect.fromPoints(
+                                    selectionStart! * scale,
+                                    selectionEnd! * scale,
+                                  );
+                                  return;
+                                }
+                                if (viewPanPointer != event.pointer) return;
+                                final matrix = transform.value.clone();
+                                matrix.storage[12] += event.delta.dx;
+                                matrix.storage[13] += event.delta.dy;
+                                transform.value = matrix;
+                              },
+                              onPointerUp: (event) {
+                                if (exteriorSelectionPointer == event.pointer) {
+                                  exteriorSelectionPointer = null;
+                                  finishRectangleSelection();
+                                  return;
+                                }
+                                if (viewPanPointer != event.pointer) return;
+                                viewPanPointer = null;
+                                savePlanView();
+                                persist();
+                              },
+                              onPointerCancel: (event) {
+                                if (exteriorSelectionPointer == event.pointer) {
+                                  exteriorSelectionPointer = null;
+                                  selectionStart = selectionEnd = null;
+                                  selectionRectangle.value = null;
+                                }
+                                if (viewPanPointer == event.pointer) {
+                                  viewPanPointer = null;
+                                }
+                              },
+                              child: ValueListenableBuilder<bool>(
+                                valueListenable: spacePan,
+                                builder: (_, active, child) => MouseRegion(
+                                  cursor: active
+                                      ? SystemMouseCursors.grab
+                                      : MouseCursor.defer,
+                                  child: IgnorePointer(
+                                    ignoring: active,
+                                    child: child,
+                                  ),
+                                ),
+                                child: InteractiveViewer(
+                                  panEnabled: false,
+                                  onInteractionEnd: (_) {
+                                    setState(() {});
+                                    savePlanView();
+                                    persist();
+                                  },
+                                  transformationController: transform,
+                                  minScale: .4,
+                                  maxScale: 5,
+                                  boundaryMargin: const EdgeInsets.all(500),
+                                  child: Center(
+                                    child: MouseRegion(
+                                      onExit: (_) =>
+                                          cursorPosition.value = null,
+                                      child: Listener(
+                                        onPointerDown: (event) {
+                                          additiveClick = HardwareKeyboard
+                                              .instance
+                                              .isControlPressed;
+                                        },
+                                        onPointerHover: (event) =>
+                                            cursorPosition.value =
+                                                event.localPosition / scale,
+                                        onPointerMove: (event) =>
+                                            cursorPosition.value =
+                                                event.localPosition / scale,
+                                        child: SizedBox(
+                                          key: planCanvasSurfaceKey,
+                                          width: drawingWidth * scale,
+                                          height: drawingHeight * scale,
+                                          child: ListenableBuilder(
+                                            listenable: geometryPreview,
+                                            builder: buildPlanCanvas,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -7112,192 +7501,206 @@ class _HomeState extends State<Home> {
                   ),
                 ),
               ),
-              SizedBox(
-                width: showLegend ? 250 : 165,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 0, 20, 16),
-                  child: SingleChildScrollView(
-                    key: const ValueKey('plan-sidebar'),
-                    padding: EdgeInsets.zero,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.tonal(
-                            key: const ValueKey('plan-arrange-button'),
-                            onPressed: arranging || planReadOnly
-                                ? null
-                                : arrangeWithOptions,
-                            child: arranging
-                                ? const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
+              if (!focusPlan)
+                SizedBox(
+                  width: showLegend ? 250 : 165,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 20, 16),
+                    child: SingleChildScrollView(
+                      key: const ValueKey('plan-sidebar'),
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.tonal(
+                              key: const ValueKey('plan-arrange-button'),
+                              onPressed: arranging || planReadOnly
+                                  ? null
+                                  : () => arrangeWithOptions(),
+                              child: arranging
+                                  ? const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
                                         ),
-                                      ),
-                                      SizedBox(width: 6),
-                                      Flexible(
-                                        child: Text('Disposition en cours…'),
-                                      ),
-                                    ],
-                                  )
-                                : const Text('Disposer mobilier'),
-                          ),
-                        ),
-                        if (showLegend) ...[
-                          if (measuring)
-                            Text(
-                              measureEnd == null
-                                  ? 'Cliquer deux points pour mesurer.'
-                                  : 'Distance : ${(measureEnd! - measureStart!).distance.toStringAsFixed(2)} m',
-                            ),
-                          const Text(
-                            'Légende',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
+                                        SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text('Disposition en cours…'),
+                                        ),
+                                      ],
+                                    )
+                                  : const Text('Disposer mobilier'),
                             ),
                           ),
-                          if (parcoursActive(p!)) ...[
-                            if (!parcoursCurrent(p!))
+                          if (showLegend) ...[
+                            if (measuring)
                               Text(
-                                parcoursPaths(p!, allowStale: true).isEmpty
-                                    ? 'Aucun tracé disponible.'
-                                    : 'Dernier tracé en pointillés. Vous pouvez recalculer le parcours ou garder le plan actuel.',
-                              ),
-                            if (!parcoursCurrent(p!))
-                              TextButton(
-                                onPressed: arrangeWithOptions,
-                                child: const Text('Recalculer… (facultatif)'),
+                                measureEnd == null
+                                    ? 'Cliquer deux points pour mesurer.'
+                                    : 'Distance : ${(measureEnd! - measureStart!).distance.toStringAsFixed(2)} m',
                               ),
                             const Text(
-                              'Trait bleu : passage visiteurs. Les espaces entre les rangées sont réservés aux exposants.',
+                              'Légende',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                            if (parcoursWarnings(p!).isNotEmpty)
-                              Text(
-                                parcoursWarnings(p!).join('\n'),
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error,
+                            if (parcoursActive(p!) ||
+                                layoutParcoursPaths(
+                                  p!,
+                                  allowStale: true,
+                                ).isNotEmpty) ...[
+                              if (!parcoursCurrent(p!) &&
+                                  !layoutRoutesCurrent(p!))
+                                Text(
+                                  parcoursPaths(p!, allowStale: true).isEmpty
+                                      ? 'Aucun tracé disponible.'
+                                      : 'Dernier tracé en pointillés. Vous pouvez recalculer le parcours ou garder le plan actuel.',
+                                ),
+                              if (!parcoursCurrent(p!) &&
+                                  !layoutRoutesCurrent(p!))
+                                TextButton(
+                                  onPressed: () => arrangeWithOptions(),
+                                  child: const Text('Recalculer… (facultatif)'),
+                                ),
+                              const Text(
+                                'Trait bleu : passage visiteurs. Les espaces entre les rangées sont réservés aux exposants.',
+                              ),
+                              if (parcoursWarnings(p!).isNotEmpty)
+                                Text(
+                                  parcoursWarnings(p!).join('\n'),
+                                  style: TextStyle(
+                                    color: Theme.of(context).colorScheme.error,
+                                  ),
+                                ),
+                              const SizedBox(height: 8),
+                            ],
+                            ...[
+                              (const Color(0xffd7ddda), 'Vide'),
+                              (
+                                const Color(0xffffd9ad),
+                                'Partiellement occupée',
+                              ),
+                              (const Color(0xffa9d8bf), 'Pleine'),
+                            ].map(
+                              (state) => Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 3,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 18,
+                                      height: 12,
+                                      color: state.$1,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(child: Text(state.$2)),
+                                  ],
                                 ),
                               ),
-                            const SizedBox(height: 8),
-                          ],
-                          ...[
-                            (const Color(0xffd7ddda), 'Vide'),
-                            (const Color(0xffffd9ad), 'Partiellement occupée'),
-                            (const Color(0xffa9d8bf), 'Pleine'),
-                          ].map(
-                            (state) => Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 3),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 18,
-                                    height: 12,
-                                    color: state.$1,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(child: Text(state.$2)),
-                                ],
+                            ),
+                            const ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(
+                                Icons.warning_amber,
+                                color: Colors.red,
+                              ),
+                              title: Text(
+                                'Rouge : conflit de place ou de couloir',
                               ),
                             ),
-                          ),
-                          const ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(
-                              Icons.warning_amber,
-                              color: Colors.red,
-                            ),
-                            title: Text(
-                              'Rouge : conflit de place ou de couloir',
-                            ),
-                          ),
-                          for (final id in conflicts)
-                            TextButton(
-                              onPressed: () => focusPlanItem(
-                                rows(
-                                  p!,
-                                  'items',
-                                ).firstWhere((i) => i['id'] == id),
+                            for (final id in conflicts)
+                              TextButton(
+                                onPressed: () => focusPlanItem(
+                                  rows(
+                                    p!,
+                                    'items',
+                                  ).firstWhere((i) => i['id'] == id),
+                                ),
+                                child: Text(
+                                  'Conflit : ${rows(p!, 'items').firstWhere((i) => i['id'] == id)['label']}',
+                                ),
                               ),
+                            ...markerNames.map(
+                              (name) => Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 3,
+                                ),
+                                child: Row(
+                                  children: [
+                                    PlanMarker(
+                                      name: name,
+                                      color: markerColors[name]!,
+                                      size: 16,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(child: Text(name)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 8),
                               child: Text(
-                                'Conflit : ${rows(p!, 'items').firstWhere((i) => i['id'] == id)['label']}',
+                                'Repères des groupes attribués. Pour un groupe réparti, vérifier les personnes à chaque table. PMR : accès à vérifier sur place.',
                               ),
                             ),
-                          ...markerNames.map(
-                            (name) => Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 3),
-                              child: Row(
-                                children: [
-                                  PlanMarker(
-                                    name: name,
-                                    color: markerColors[name]!,
-                                    size: 16,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(child: Text(name)),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 8),
-                            child: Text(
-                              'Repères des groupes attribués. Pour un groupe réparti, vérifier les personnes à chaque table. PMR : accès à vérifier sur place.',
-                            ),
-                          ),
-                          const Divider(),
-                          const Text(
-                            'Sélection',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          if (t == null)
+                            const Divider(),
                             const Text(
-                              'Cliquer un objet. Double-clic pour modifier ses dimensions et sa position.',
-                            ),
-                          if (t != null) ...[
-                            Text(
-                              '${t['label']}',
-                              style: const TextStyle(fontSize: 22),
-                            ),
-                            Text(
-                              '${t['w']} × ${t['h']} m\nX ${number(t['x']).toStringAsFixed(2)} / Y ${number(t['y']).toStringAsFixed(2)}',
-                            ),
-                            if (t['kind'] == 'table')
-                              Text(
-                                '${t['seating']} • ${t['sides']}\n${geometry.capacity(t)} places utilisables / ${t['capacity']} déclarées\n${(geometry.blocked[t['id']] ?? {}).isEmpty ? '' : 'Faces accolées sans assises : ${(geometry.blocked[t['id']] ?? {}).map((s) => {'left': 'gauche', 'right': 'droite', 'top': 'haut', 'bottom': 'bas'}[s]).join(', ')}'}',
+                              'Sélection',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
                               ),
-                            if (selectedTables.length > 1)
-                              Text(
-                                '${selectedTables.length} tables sélectionnées',
+                            ),
+                            const SizedBox(height: 12),
+                            if (t == null)
+                              const Text(
+                                'Cliquer un objet. Double-clic pour modifier ses dimensions et sa position.',
                               ),
-                            if ((t['note'] ?? '').toString().isNotEmpty)
-                              Text('Note : ${t['note']}'),
-                            TextButton(
-                              onPressed: removePlanSelection,
-                              child: const Text('Retirer mobilier'),
+                            if (t != null) ...[
+                              Text(
+                                '${t['label']}',
+                                style: const TextStyle(fontSize: 22),
+                              ),
+                              Text(
+                                '${t['w']} × ${t['h']} m\nX ${number(t['x']).toStringAsFixed(2)} / Y ${number(t['y']).toStringAsFixed(2)}',
+                              ),
+                              if (t['kind'] == 'table')
+                                Text(
+                                  '${t['seating']} • ${t['sides']}\n${geometry.capacity(t)} places utilisables / ${t['capacity']} déclarées\n${(geometry.blocked[t['id']] ?? {}).isEmpty ? '' : 'Faces accolées sans assises : ${(geometry.blocked[t['id']] ?? {}).map((s) => {'left': 'gauche', 'right': 'droite', 'top': 'haut', 'bottom': 'bas'}[s]).join(', ')}'}',
+                                ),
+                              if (selectedTables.length > 1)
+                                Text(
+                                  '${selectedTables.length} tables sélectionnées',
+                                ),
+                              if ((t['note'] ?? '').toString().isNotEmpty)
+                                Text('Note : ${t['note']}'),
+                              TextButton(
+                                onPressed: removePlanSelection,
+                                child: const Text('Retirer mobilier'),
+                              ),
+                            ],
+                            const Divider(),
+                            const Text(
+                              'Molette : zoom. Couleurs des tables : occupation. Gris : obstacles. Bleu : zones. Accès libellés en clair.\nÉcart entre tables mesuré bord à bord, une seule fois. Assises contrôlées aux limites de salle. Pas de distance imposée avec les autres objets ; chevauchements signalés.',
+                              style: TextStyle(fontSize: 12),
                             ),
                           ],
-                          const Divider(),
-                          const Text(
-                            'Molette : zoom. Couleurs des tables : occupation. Gris : obstacles. Bleu : zones. Accès libellés en clair.\nÉcart entre tables mesuré bord à bord, une seule fois. Assises contrôlées aux limites de salle. Pas de distance imposée avec les autres objets ; chevauchements signalés.',
-                            style: TextStyle(fontSize: 12),
-                          ),
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -7359,11 +7762,13 @@ class _HomeState extends State<Home> {
                     '${t['name']} • ${t['shape']} • ${t['w']} × ${t['h']} m',
                   ),
                   subtitle: Text(
-                    '${t['source']} • ${t['shape'] == 'banc'
-                        ? (max(number(t['w']), number(t['h'])) / number(eventComfort(p!)['benchSeatWidth'])).floor()
-                        : ['chaise', 'chaise enfant', 'emplacement PMR'].contains(t['shape'])
-                        ? 1
-                        : t['capacity']} places • ${t['shape'] == 'banc' ? 'selon Confort' : t['seating']}\n${rows(p!, 'items').where((i) => i['type'] == t['id']).length} utilisées / ${t['limit']} autorisées / ${t['quantity']} disponibles',
+                    t['shape'] == 'autre'
+                        ? '${t['source']} • Autre mobilier, sans place ni réservation\n${rows(p!, 'items').where((i) => i['type'] == t['id']).length} utilisées / ${t['limit']} autorisées / ${t['quantity']} disponibles'
+                        : '${t['source']} • ${t['shape'] == 'banc'
+                              ? (max(number(t['w']), number(t['h'])) / number(eventComfort(p!)['benchSeatWidth'])).floor()
+                              : ['chaise', 'chaise enfant', 'emplacement PMR'].contains(t['shape'])
+                              ? 1
+                              : t['capacity']} places • ${t['shape'] == 'banc' ? 'selon Confort' : t['seating']}\n${rows(p!, 'items').where((i) => i['type'] == t['id']).length} utilisées / ${t['limit']} autorisées / ${t['quantity']} disponibles',
                   ),
                   isThreeLine: true,
                   trailing: Wrap(
@@ -7893,7 +8298,7 @@ class _HomeState extends State<Home> {
                               copy['name'] = name;
                               copy['groups'] = <Json>[];
                               copy['history'] = <Json>[];
-                              await widget.store.save(copy);
+                              await saveSnapshot(clone(copy));
                               setState(() {
                                 projects.add(copy);
                                 p = copy;
@@ -7910,7 +8315,7 @@ class _HomeState extends State<Home> {
                                 : () async {
                                     if (!await confirm(
                                       'Supprimer ${v['name']} ?',
-                                      'Toutes les données de cet événement seront supprimées de la base locale. Les copies exportées restent sous votre contrôle.',
+                                      'L’événement sera retiré. Une copie de secours locale est conservée ; vous pouvez aussi la supprimer dans Fichiers → Récupérer une version précédente. Les copies exportées restent sous votre contrôle.',
                                     )) {
                                       return;
                                     }

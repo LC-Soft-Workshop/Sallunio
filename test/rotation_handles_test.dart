@@ -36,6 +36,8 @@ Future<void> turn(WidgetTester t, Finder item, double degrees) async {
       2;
   final start = t.getCenter(find.byKey(const ValueKey('rotation-handle-4'))),
       vector = start - center;
+  final sidebar = find.byKey(const ValueKey('plan-sidebar'));
+  final beforeDrag = t.widget(sidebar);
   final gesture = await t.startGesture(start, kind: PointerDeviceKind.mouse);
   for (var n = 1; n <= 8; n++) {
     final angle = degrees * n / 8 * pi / 180;
@@ -47,6 +49,7 @@ Future<void> turn(WidgetTester t, Finder item, double degrees) async {
           ),
     );
     await t.pump();
+    expect(t.widget(sidebar), same(beforeDrag));
   }
   await gesture.up();
   await t.pumpAndSettle();
