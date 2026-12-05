@@ -17,7 +17,7 @@ Json fixture(String kind) {
       'kind': kind,
       'label': 'Bar fictif',
       'shape': 'rectangle',
-      'x': 10.0,
+      'x': 11.0,
       'y': 5.0,
       'w': 1.0,
       'h': 1.0,
@@ -152,7 +152,7 @@ void main() {
       final t = rows(p, 'items').last;
       expect(canResizePlanObject(t), true);
       expect(planPaintOrder(p).first['kind'], 'zone');
-      expect(planSvg(p), contains('translate(1000.0 500.0)'));
+      expect(planSvg(p), contains('translate(1100.0 500.0)'));
       expect(planSvg(p), contains('#bed8e9'));
       t['fixed'] = true;
       clearRoom(p, {'zones'});

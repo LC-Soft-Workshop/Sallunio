@@ -98,7 +98,9 @@ String parcoursSignature(Json p) => jsonEncode([
   p['room'],
   p['aisle'],
   if (p['comfort'] != null) p['comfort'],
-  if (p['comfort'] != null) eventHasPmr(p),
+  // Keep the historical signature field without making geometry depend on
+  // whether an unassigned reservation mentions mobility needs.
+  if (p['comfort'] != null) false,
   p['wallSupport'],
   p['activity'],
   p['parcoursSettings'],
@@ -669,12 +671,7 @@ _Layout _build(
         .where((a) => number(a['y']) <= aisle)
         .fold<double>(
           aisle,
-          (v, a) => max(
-            v,
-            number(a['y']) + number(a['h']) > aisle
-                ? number(a['y']) + number(a['h']) + aisle
-                : aisle,
-          ),
+          (v, a) => max(v, number(a['y']) + number(a['h']) + aisle),
         );
     var y = spineStart;
     final available = [...pool]
@@ -2342,6 +2339,7 @@ List<_Layout> _complementaryLayouts(_Layout layout) {
     rows(source, 'items').add({
       ...b,
       'id': id,
+      '_comfortReserved': true,
       'kind': 'zone',
       'shape': 'rectangle',
       'label': '',

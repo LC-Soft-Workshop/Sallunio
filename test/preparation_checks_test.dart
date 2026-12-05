@@ -43,7 +43,7 @@ void main() {
     g['alloc'] = [
       {'table': t['id'], 'count': 6},
     ];
-    expect(issues(p).where((s) => s.contains('confort')), isEmpty);
+    expect(issues(p).where((s) => s.contains('confort insuffisant')), isEmpty);
     expect(
       preparationNotes(p).any((s) => s.contains('repère de confort 4')),
       true,

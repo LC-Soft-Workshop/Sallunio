@@ -111,7 +111,7 @@ void main() {
     test('Table snaps to $kind without a doubled gap or overlap', () {
       final a = table('a', 2.08, 3.05),
           b = object(kind, 3.8, 3),
-          p = scene([a, b], joining: 'Aucun');
+          p = scene([a, b], joining: 'Petits côtés');
       final snap = magneticSnap(p, {'a'});
       expect(snap.active, true);
       applySnap(p, {'a'}, snap);

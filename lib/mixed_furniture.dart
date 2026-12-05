@@ -872,6 +872,11 @@ void allocateNumberedSeats(Json p) {
       )
       .toList();
   final taken = <String>{};
+  final geometry = PlanGeometry(p, rows(p, 'items'));
+  final guides = mainAisleGuides(p);
+  final designatedPmr = ts.any(
+    (t) => t['kind'] == 'pmr' || adaptedPlaces(t).isNotEmpty,
+  );
   final capacities = {
     for (final t in ts) t['id']: PlanGeometry(p, rows(p, 'items')).capacity(t),
   };
@@ -879,7 +884,18 @@ void allocateNumberedSeats(Json p) {
     for (final g in rows(p, 'groups').where((g) => !isStandBooking(g)))
       g['id']: assignedPeople(p, g),
   };
-  for (final g in rows(p, 'groups').where((g) => !isStandBooking(g))) {
+  final groupsToPlace = rows(
+    p,
+    'groups',
+  ).where((g) => !isStandBooking(g)).toList();
+  groupsToPlace.sort((a, b) {
+    int wheelchairCount(Json g) => List.generate(
+      g['count'] as int,
+      (i) => individualSeat(g, i),
+    ).where((s) => s['need'] == 'Fauteuil').length;
+    return wheelchairCount(b).compareTo(wheelchairCount(a));
+  });
+  for (final g in groupsToPlace) {
     final seats = List.generate(g['count'] as int, (i) => individualSeat(g, i));
     g['seats'] = seats;
     for (final seat in seats) {
@@ -903,7 +919,7 @@ void allocateNumberedSeats(Json p) {
     }
     g['alloc'] = <Json>[];
   }
-  for (final g in rows(p, 'groups').where((g) => !isStandBooking(g))) {
+  for (final g in groupsToPlace) {
     final seats = (g['seats'] as List).cast<Json>();
     final order = [...seats]
       ..sort(
@@ -917,7 +933,7 @@ void allocateNumberedSeats(Json p) {
       final candidates = ts
           .where((t) => t['shape'] != 'chaise enfant' || child)
           .where(
-            (t) => seat['need'] == 'Fauteuil'
+            (t) => seat['need'] == 'Fauteuil' && designatedPmr
                 ? t['kind'] == 'pmr' || adaptedPlaces(t).isNotEmpty
                 : t['kind'] != 'pmr',
           )
@@ -952,7 +968,28 @@ void allocateNumberedSeats(Json p) {
         // Blocked places retain their numbers; they are skipped, never renumbered.
         final physical = n;
         int? slot;
-        for (var i = 0; i < physical; i++) {
+        final slots = List.generate(physical, (i) => i)
+            .where(
+              (i) =>
+                  seat['need'] != 'Fauteuil' ||
+                  !designatedPmr ||
+                  t['kind'] == 'pmr' ||
+                  adaptedPlaces(t).any((a) => a['slot'] == i),
+            )
+            .toList();
+        if ((seat['need'] ?? '').toString().isNotEmpty &&
+            eventComfort(p)['preferMainAisles'] == 'Oui') {
+          slots.sort(
+            (a, b) => pmrPlaceDistance(
+              p,
+              t,
+              a,
+              guides,
+              geometry,
+            ).compareTo(pmrPlaceDistance(p, t, b, guides, geometry)),
+          );
+        }
+        for (final i in slots) {
           if (!blocked.contains(i) && !taken.contains('${t['id']}:$i')) {
             slot = i;
             break;

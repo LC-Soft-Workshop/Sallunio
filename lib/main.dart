@@ -526,6 +526,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       rotationMode &&
       rotationSelectionKey == (selectedPlanIds().toList()..sort()).join('|');
   bool additiveClick = false;
+  void selectOnlyPlanItem(Json item) {
+    rotationMode = false;
+    rotationSelectionKey = null;
+    selected = item['id'];
+    selectedObjects
+      ..clear()
+      ..add(item['id'] as String);
+    selectedTables.clear();
+    if (isSeatingFurniture(item)) selectedTables.add(item['id'] as String);
+  }
+
   void selectPlanItem(Json item, {bool? additive, bool toggleHandles = false}) {
     final multiple = additive ?? HardwareKeyboard.instance.isControlPressed;
     var group = {item['id'] as String};
@@ -980,9 +991,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   );
 
   void toast(String text, {VoidCallback? details}) {
-    ScaffoldMessenger.of(context).showSnackBar(
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
       SnackBar(
         content: Text(text),
+        persist: false,
+        duration: const Duration(seconds: 6),
+        showCloseIcon: true,
         action: details == null
             ? null
             : SnackBarAction(label: 'Détails', onPressed: details),
@@ -1123,6 +1139,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     bool Function(Json, String)? fieldVisible,
     Map<String, String> choiceLabels = const {},
     Widget? extraContent,
+    Widget? Function(Json)? contextualContent,
     Set<String> radioChoices = const {},
     String Function(Json, String, String)? fieldLabel,
     String? Function(Json)? validate,
@@ -1285,6 +1302,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         ),
                       ),
                   ?extraContent,
+                  ?contextualContent?.call(values),
                   if (error != null && errorField == null)
                     Text(error!, style: const TextStyle(color: Colors.red)),
                 ],
@@ -1547,7 +1565,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     onChanged: (v) => update(() => prefer = v!),
                   ),
                   const Text(
-                    'Les places adaptées sont prioritaires. L’attribution privilégie ensuite celles proches des allées principales repérées ou des passages du parcours. Une zone libre peut être marquée « Allée principale ». Les places individuelles déjà imposées et les attributions verrouillées restent conservées.',
+                    'Les places adaptées sont prioritaires. L’attribution privilégie ensuite celles proches des allées principales repérées ou des passages du parcours. Une zone libre peut être marquée « Allée principale ». Cette préférence ne change pas l’espacement de toutes les tables : le dégagement PMR concerne les emplacements adaptés définis sur le plan. Les places individuelles déjà imposées et les attributions verrouillées restent conservées.',
                   ),
                   const SizedBox(height: 10),
                   const Text(
@@ -2303,7 +2321,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         'remaining': result.remaining,
       };
       if (result.placed > 0) {
-        selected = rows(p!, 'items').last['id'];
+        selectOnlyPlanItem(rows(p!, 'items').last);
         if (!all) page = 0;
       }
     });
@@ -2680,7 +2698,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (['cercle', 'carré'].contains(v['shape'])) v['h'] = v['w'];
       change(() {
         rows(p!, 'items').add(v);
-        selected = v['id'];
+        selectOnlyPlanItem(v);
       });
     }
   }
@@ -2902,6 +2920,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         'companion': 'Accompagnant proche',
         'note': 'Note d’organisation (interne)',
       },
+      contextualContent: (values) => (values['needs'] ?? '').toString().isEmpty
+          ? null
+          : const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'Pour choisir précisément la place PMR à table, sélectionner la table puis définir ses Places adaptées. Pour un emplacement sans assise, ajouter un mobilier Emplacement PMR sur le plan : le groupe sera placé à proximité. Ces emplacements sont prioritaires à l’attribution et visibles sur le plan et ses exports. Sans emplacement défini, une place existante près d’une extrémité dégagée sera privilégiée.',
+              ),
+            ),
       fieldVisible: (values, key) {
         final stand = values['bookingKind'] == assignmentModes[1];
         if ([
@@ -5422,7 +5448,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         0 => plan(),
                         1 => inventory(),
                         2 => reservations(reservationPreferenceChecks(p!)),
-                        3 => controls(alerts),
+                        3 => controls(),
                         5 => attributions(),
                         _ => events(),
                       },
@@ -7051,6 +7077,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               Positioned.fill(
                                 child: GestureDetector(
                                   behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    if (!HardwareKeyboard
+                                        .instance
+                                        .isControlPressed) {
+                                      clearPlanSelection();
+                                    }
+                                  },
                                   onSecondaryTapDown: (d) =>
                                       planContextMenu(d.globalPosition),
                                   child: Align(
@@ -7163,21 +7196,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                       }
                                       selectionStart = selectionEnd =
                                           d.localPosition / scale;
-                                      final label = informativeLabelAt(
-                                        selectionStart!,
-                                      );
+                                      final hit = planItemAt(selectionStart!);
+                                      final label = hit == null
+                                          ? null
+                                          : informativeLabelAt(
+                                              selectionStart!,
+                                              only: hit,
+                                            );
                                       rectangleLabelDrag = label != null;
-                                      final hit =
-                                          label ?? planItemAt(selectionStart!);
                                       rectangleDragItem =
                                           hit != null &&
                                               (selectedPlanIds().contains(
                                                     hit['id'],
                                                   ) ||
-                                                  (hit['kind'] != 'zone' &&
-                                                      !HardwareKeyboard
-                                                          .instance
-                                                          .isControlPressed))
+                                                  (!HardwareKeyboard
+                                                      .instance
+                                                      .isControlPressed))
                                           ? hit
                                           : null;
                                       rectanglePointerOrigin = d.position;
@@ -8163,65 +8197,116 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       }),
     ],
   );
-  Widget controls(List<String> alerts) => Column(
-    children: [
-      heading(
-        'Contrôles de préparation',
-        'Aide à la décision ; vérifier les conditions réelles et obligations applicables.',
-        [],
-      ),
-      Expanded(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(18),
-                child: Text(
-                  'Les repères de passage et de confort se règlent dans les préférences de l’événement. Les collisions sont conservatrices (boîtes englobantes). Les portes sont traitées comme zones réservées rectangulaires : saisir toute la surface du débattement. Le sens est annoté, sans calcul de l’arc.\nAccessibilité : aucun calcul de trajet continu dans cette version. Vérifier l’entrée, toute l’allée jusqu’à la place, le bout de table, l’espace fauteuil et l’accompagnant. Les besoins restent signalés.',
-                ),
-              ),
-            ),
-            if (alerts.isEmpty)
-              const ListTile(
-                leading: Icon(Icons.check_circle_outline),
-                title: Text(
-                  'Aucun conflit détecté par les contrôles disponibles. Vérification sur site nécessaire.',
-                ),
-              ),
-            ...alerts.map(
-              (s) => Card(
-                child: ListTile(
-                  leading: const Icon(
-                    Icons.warning_amber,
-                    color: Colors.deepOrange,
-                  ),
-                  title: Text(s),
-                ),
-              ),
-            ),
-            if (preparationNotes(p!).isNotEmpty) ...[
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Text(
-                  'Informations de préparation',
-                  style: TextStyle(fontSize: 18),
-                ),
-              ),
-              ...preparationNotes(p!).map(
-                (note) => Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.info_outline),
-                    title: Text(note),
-                  ),
-                ),
-              ),
-            ],
-          ],
+  Widget controls() {
+    final findings = preparationFindings(p!);
+    final active = findings.where((f) => !f.ignored).toList();
+    final ignored = findings.where((f) => f.ignored).toList();
+    return Column(
+      children: [
+        heading(
+          'Contrôles de préparation',
+          'Aide à la décision ; vérifier les conditions réelles et obligations applicables.',
+          [],
         ),
-      ),
-    ],
-  );
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(18),
+                  child: Text(
+                    'Les repères de passage et de confort se règlent dans les préférences de l’événement. Les collisions sont conservatrices (boîtes englobantes). Les portes sont traitées comme zones réservées rectangulaires : saisir toute la surface du débattement. Le sens est annoté, sans calcul de l’arc.\nAccessibilité : aucun calcul de trajet continu dans cette version. Vérifier l’entrée, toute l’allée jusqu’à la place, le bout de table, l’espace fauteuil et l’accompagnant. Les besoins restent signalés.',
+                  ),
+                ),
+              ),
+              if (active.isEmpty)
+                ListTile(
+                  leading: const Icon(Icons.check_circle_outline),
+                  title: Text(
+                    ignored.isEmpty
+                        ? 'Aucun conflit détecté par les contrôles disponibles. Vérification sur site nécessaire.'
+                        : 'Aucun contrôle actif. Les remarques ignorées restent consultables ci-dessous. Vérification sur site nécessaire.',
+                  ),
+                ),
+              ...active.map(
+                (finding) => Card(
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.warning_amber,
+                      color: finding.canIgnore ? Colors.deepOrange : Colors.red,
+                    ),
+                    title: Text(finding.title),
+                    subtitle: finding.canIgnore
+                        ? const Text(
+                            'Superposition d’objets sans mobilier. Ignorer cette remarque ne change pas la disposition.',
+                          )
+                        : null,
+                    trailing: finding.canIgnore
+                        ? TextButton(
+                            key: ValueKey('ignore-check-${finding.ignoreKey}'),
+                            onPressed: eventReadOnly
+                                ? null
+                                : () => change(
+                                    () => setPreparationIgnored(
+                                      p!,
+                                      finding.ignoreKey!,
+                                      true,
+                                    ),
+                                  ),
+                            child: const Text('Ignorer'),
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+              if (ignored.isNotEmpty)
+                ExpansionTile(
+                  title: Text('Remarques ignorées (${ignored.length})'),
+                  children: [
+                    for (final finding in ignored)
+                      ListTile(
+                        leading: const Icon(Icons.visibility_off_outlined),
+                        title: Text(finding.title),
+                        trailing: TextButton(
+                          onPressed: eventReadOnly
+                              ? null
+                              : () => change(
+                                  () => setPreparationIgnored(
+                                    p!,
+                                    finding.ignoreKey!,
+                                    false,
+                                  ),
+                                ),
+                          child: const Text('Rétablir'),
+                        ),
+                      ),
+                  ],
+                ),
+              if (preparationNotes(p!).isNotEmpty) ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'Informations de préparation',
+                    style: TextStyle(fontSize: 18),
+                  ),
+                ),
+                ...preparationNotes(p!).map(
+                  (note) => Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.info_outline),
+                      title: Text(note),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget events() => Column(
     children: [
       heading(
@@ -8309,22 +8394,36 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             },
                             child: const Text('Dupliquer sans réservations'),
                           ),
-                          TextButton.icon(
-                            onPressed: v['eventLocked'] == true
-                                ? null
-                                : () async {
-                                    if (!await confirm(
-                                      'Supprimer ${v['name']} ?',
-                                      'L’événement sera retiré. Une copie de secours locale est conservée ; vous pouvez aussi la supprimer dans Fichiers → Récupérer une version précédente. Les copies exportées restent sous votre contrôle.',
-                                    )) {
-                                      return;
-                                    }
-                                    await pending;
-                                    await widget.store.delete(v['id']);
-                                    await load();
-                                  },
-                            icon: const Icon(Icons.delete_outline),
-                            label: const Text('Supprimer'),
+                          if (v['eventLocked'] == true)
+                            TextButton.icon(
+                              key: ValueKey('unlock-event-${v['id']}'),
+                              onPressed: () => toggleEventLock(v),
+                              icon: const Icon(Icons.lock_open),
+                              label: const Text(
+                                'Déverrouiller pour modifier ou supprimer',
+                              ),
+                            ),
+                          Tooltip(
+                            message: v['eventLocked'] == true
+                                ? 'Événement verrouillé : déverrouiller pour le supprimer.'
+                                : 'Supprimer cet événement, même s’il est le dernier.',
+                            child: TextButton.icon(
+                              onPressed: v['eventLocked'] == true
+                                  ? null
+                                  : () async {
+                                      if (!await confirm(
+                                        'Supprimer ${v['name']} ?',
+                                        'L’événement sera retiré. Une copie de secours locale est conservée ; vous pouvez aussi la supprimer dans Fichiers → Récupérer une version précédente. Les copies exportées restent sous votre contrôle.',
+                                      )) {
+                                        return;
+                                      }
+                                      await pending;
+                                      await widget.store.delete(v['id']);
+                                      await load();
+                                    },
+                              icon: const Icon(Icons.delete_outline),
+                              label: const Text('Supprimer'),
+                            ),
                           ),
                         ],
                       ),

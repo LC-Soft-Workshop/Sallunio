@@ -118,7 +118,10 @@ List<Json> obliqueOccupiedShapes(
 
 double obliquePairGap(Json p, Json a, Json b) =>
     furnitureUse(a) == furnitureUses[1] && furnitureUse(b) == furnitureUses[1]
-    ? max(eventCirculation(p), eventExhibitorGap(p))
+    ? max(
+        max(tableCirculation(p, a), tableCirculation(p, b)),
+        eventExhibitorGap(p),
+      )
     : eventTableGap(p);
 
 Set<String> obliqueWallSupports(Json p, Json t) {
@@ -160,6 +163,7 @@ double obliqueWallGap(Json p, Json t) => furnitureUse(t) == furnitureUses[1]
 
 bool obliqueTableFits(Json p, Json t, List<Json> others) {
   others = others.where((o) => o['unplacedByArrangement'] != true).toList();
+  if (others.any((o) => barrierComfortConflict(p, t, o))) return false;
   if (!obliqueInsideRoom(p, t)) return false;
   if (others.any((o) => o['id'] != t['id'] && rotatedOverlap(t, o))) {
     return false;
@@ -206,7 +210,7 @@ bool obliqueTableFits(Json p, Json t, List<Json> others) {
     }
   }
   final shapes = obliqueOccupiedShapes(p, t);
-  final gap = eventCirculation(p);
+  final gap = tableCirculation(p, t);
   for (final seat in shapes.skip(1)) {
     final b = furnitureAabb(seat);
     if ((!allowed.contains('left') && number(b['x']) < gap - .000001) ||
@@ -224,6 +228,9 @@ bool obliqueTableFits(Json p, Json t, List<Json> others) {
       ? PlanGeometry(p, [t, ...others.where((o) => o['id'] != t['id'])])
       : null;
   for (final other in others.where((o) => o['id'] != t['id'])) {
+    // Barrier clearance (including its permitted contact edges) was checked
+    // above. Do not reintroduce seats on a side reserved for a junction.
+    if (isComfortBarrier(other)) continue;
     final contact = joinedEdges(p, t, other);
     if (contact != null || geometry?.internalContact(t, other) == true) {
       // A configured junction is not an aisle. Only its contacting edges lose seats.

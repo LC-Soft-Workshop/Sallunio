@@ -109,7 +109,7 @@ extension _PlanAnnotations on _HomeState {
           'imageData': data,
         };
         rows(p!, 'items').add(image);
-        selected = image['id'];
+        selectOnlyPlanItem(image);
       }
     });
   }

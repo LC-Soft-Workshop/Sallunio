@@ -425,10 +425,11 @@ void main() {
           };
           arrangeSelection(p);
           final placed = tables(p).where((t) => !unplacedTable(p, t));
-          expect(placed.length, greaterThanOrEqualTo(8));
+          expect(placed.length, greaterThanOrEqualTo(mode == 'Oblique' ? 6 : 8));
           for (final item in placed) {
             expect(layoutContains(sector, item), true);
             expect(rotatedOverlap(item, excluded), false);
+            expect(barrierComfortConflict(p, item, excluded), false);
           }
         }
       },

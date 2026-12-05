@@ -228,10 +228,11 @@ extension _PlanWorkspace on _HomeState {
     );
   }
 
-  Json? informativeLabelAt(Offset point) {
-    for (final item in planPaintOrder(
-      p!,
-    ).reversed.where((i) => i['kind'] == 'info')) {
+  Json? informativeLabelAt(Offset point, {Json? only}) {
+    for (final item
+        in (only == null ? planPaintOrder(p!).reversed : [only]).where(
+          (i) => i['kind'] == 'info',
+        )) {
       final text = TextPainter(
         text: TextSpan(
           text: item['label'],
@@ -262,6 +263,7 @@ extension _PlanWorkspace on _HomeState {
   }
 
   Json? planItemAt(Offset point) => planPaintOrder(p!).reversed.where((item) {
+    if (informativeLabelAt(point, only: item) != null) return true;
     final angle = -number(item['angle']) * pi / 180;
     final dx = point.dx - number(item['x']) - number(item['w']) / 2,
         dy = point.dy - number(item['y']) - number(item['h']) / 2;

@@ -94,8 +94,9 @@ void main() {
         'locked': false,
       },
     ];
-    expect(eventCirculation(p), 1.5);
-    expect(eventTableGap(p), closeTo(2.7, 1e-8));
+    expect(eventCirculation(p), 1.2);
+    expect(eventCirculation(p, pmr: true), 1.5);
+    expect(eventTableGap(p), closeTo(2.4, 1e-8));
     final a = tables(p).first;
     a['adaptedPlaces'] = <Json>[
       {'slot': 0, 'width': .8, 'depth': 1.0},

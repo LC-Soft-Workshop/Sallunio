@@ -166,6 +166,7 @@ void main() {
 
   test('Lateral entrance and exit use one simple route, serve the bar and fill the terminal space', () {
     final p = lateralEntranceMarket();
+    p['joining'] = 'Les deux';
 
     arrange(p);
 

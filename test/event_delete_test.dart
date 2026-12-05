@@ -30,6 +30,60 @@ class EventStore extends Store {
 
 void main() {
   testWidgets(
+    'A locked last event explains deletion and can be unlocked locally',
+    (tester) async {
+      desktop(tester);
+      final store = EventStore();
+      store.events.single['eventLocked'] = true;
+      final id = store.events.single['id'];
+      await tester.pumpWidget(Tableo(store: store));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Événements').first);
+      await tester.pumpAndSettle();
+      final delete = find.widgetWithText(TextButton, 'Supprimer');
+      expect(tester.widget<TextButton>(delete).onPressed, isNull);
+      expect(
+        find.byTooltip(
+          'Événement verrouillé : déverrouiller pour le supprimer.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(ValueKey('unlock-event-$id')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextButton>(delete).onPressed, isNotNull);
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirmer'));
+      await tester.pumpAndSettle();
+      expect(store.events, isEmpty);
+      expect(find.text('Aucun événement'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('Events can be deleted individually through an empty workspace', (
+    tester,
+  ) async {
+    desktop(tester);
+    final store = EventStore();
+    store.events.addAll([newProject('Deuxième'), newProject('Troisième')]);
+    await tester.pumpWidget(Tableo(store: store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Événements').first);
+    await tester.pumpAndSettle();
+    for (var remaining = 3; remaining > 0; remaining--) {
+      expect(find.text('Supprimer'), findsNWidgets(remaining));
+      await tester.tap(find.text('Supprimer').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirmer'));
+      await tester.pumpAndSettle();
+      expect(store.events.length, remaining - 1);
+    }
+    expect(find.text('Aucun événement'), findsOneWidget);
+    expect(find.text('Créer un événement'), findsOneWidget);
+    expect(find.text('Importer une sauvegarde'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
     'Event deletion is visible in event view, confirms and leaves last deletion empty',
     (tester) async {
       desktop(tester);

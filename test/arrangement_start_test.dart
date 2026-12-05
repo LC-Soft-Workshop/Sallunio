@@ -29,6 +29,52 @@ Json table(String id, {double w = 1.8, double h = .8}) => {
 };
 
 void main() {
+  for (final corner in [
+    'Haut gauche',
+    'Haut droite',
+    'Bas gauche',
+    'Bas droite',
+  ]) {
+    test(
+      '$corner fills the chosen side across a central aisle before the opposite side',
+      () {
+        final p = room(start: corner);
+        p['room']['width'] = 30.0;
+        p['wallSupport'] = 'Haut + bas';
+        p['comfort'] = {...comfortableDefaults(p), 'seatWidth': .6};
+        final aisle = <String, dynamic>{
+          'id': 'aisle',
+          'kind': 'zone',
+          'label': 'Allée principale',
+          'shape': 'rectangle',
+          'x': 0.0,
+          'y': 4.2,
+          'w': 30.0,
+          'h': .9,
+          'mainAisle': 'Oui',
+          'fixed': false,
+        };
+        p['items'] = [
+          for (var i = 1; i <= 3; i++)
+            table('T$i', w: .8, h: 1.8)..['sides'] = 'Longs côtés',
+          aisle,
+        ];
+        final beforeAisle = clone(aisle);
+        expect(arrange(p), 0);
+        final ts = tables(p);
+        expect(number(ts[1]['x']), closeTo(number(ts[0]['x']), .000001));
+        expect(number(ts[2]['x']), closeTo(number(ts[0]['x']), .000001));
+        expect(ts.any((t) => number(t['y']) < 4.2), true);
+        expect(ts.any((t) => number(t['y']) >= 5.1), true);
+        for (final t in ts) {
+          expect(fits(p, t, rows(p, 'items')), true);
+          expect(overlaps(t, aisle), false);
+        }
+        expect(rows(p, 'items').last, beforeAisle);
+        expect(issues(p), isEmpty);
+      },
+    );
+  }
   test(
     'Boundary roundoff is accepted but a real seating overflow is rejected',
     () {

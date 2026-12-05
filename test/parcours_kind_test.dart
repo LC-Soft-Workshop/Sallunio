@@ -8,6 +8,7 @@ import 'open_parcours_test.dart' show lateralEntranceMarket, simpleOpen;
 void main() {
   test('Closed entrance to exit forces all frontages with no bypass', () {
     final p = market(count: 22, wall: 'Tous les murs');
+    p['joining'] = 'Les deux';
     p['room']['width'] = 10.7;
     rows(p, 'items').firstWhere((i) => i['kind'] == 'exit')['x'] = 10.1;
     p['parcoursSettings']['circulation'] = 'Fermé';

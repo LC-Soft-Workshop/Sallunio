@@ -128,6 +128,7 @@ void simpleLoop(Json p) {
 void main() {
   test('Closed S islands preserve table sizes and join both accesses without conflicts', () {
     final p = market();
+    p['joining'] = 'Petits côtés';
     final before = {
       for (final t in tables(p)) t['id']: number(t['w']) * number(t['h']),
     };
@@ -355,6 +356,7 @@ void main() {
   });
   test('Two exits without a labelled entrance connect to the common route', () {
     final p = market();
+    p['joining'] = 'Petits côtés';
     rows(p, 'items').first['kind'] = 'exit';
     expect(arrange(p), 0);
     expect(parcoursWarnings(p), isEmpty);
@@ -364,6 +366,7 @@ void main() {
     'Repeated placement and JSON restore preserve reservations and geometry',
     () {
       final p = market();
+      p['joining'] = 'Petits côtés';
       p['groups'] = rows(demoProject(), 'groups');
       final groups = clone({'groups': p['groups']});
       arrange(p);

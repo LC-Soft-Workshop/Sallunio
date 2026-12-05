@@ -2,13 +2,13 @@
 
 <img src="assets/branding/sallunio.png" alt="Icône officielle de Sallunio" width="96">
 
-**Sallunio 1.3.0 (anciennement Tableo)** est une application Windows en français pour préparer les événements : plans de salle, mobilier, réservations, attribution des places, accueil et service.
+**Sallunio 1.3.1 (anciennement Tableo)** est une application Windows en français pour préparer les événements : plans de salle, mobilier, réservations, attribution des places, accueil et service.
 
 L’application fonctionne **localement, sans compte**. Vos événements restent sur votre ordinateur. Android, la sauvegarde en ligne, le travail collaboratif et les rôles sont envisagés pour une future version 2 et ne sont pas inclus dans cette version.
 
 ## Télécharger la dernière version
 
-**[Installer Sallunio depuis le Microsoft Store](https://apps.microsoft.com/detail/9PNHKMRHHJML)** — version signée par Microsoft ; les mises à jour suivent les réglages du Store et de Windows. GitHub propose les mêmes fonctionnalités en version portable. La version 1.3.0 du Store devient disponible après sa certification et sa publication par Microsoft.
+**[Installer Sallunio depuis le Microsoft Store](https://apps.microsoft.com/detail/9PNHKMRHHJML)** — version signée par Microsoft ; les mises à jour suivent les réglages du Store et de Windows. GitHub propose les mêmes fonctionnalités en version portable. La version 1.3.1 du Store devient disponible après sa certification et sa publication par Microsoft.
 
 **[Télécharger Sallunio pour Windows — ZIP](https://github.com/LC-Soft-Workshop/Sallunio/releases/latest/download/Sallunio-Windows.zip)**
 
@@ -20,6 +20,16 @@ Ce lien permanent télécharge la dernière version publiée. Le paquet est dest
 - [Signaler un problème ou proposer une amélioration](https://github.com/LC-Soft-Workshop/Sallunio/issues)
 
 Les retours des organisateurs sont les bienvenus : ce qui fonctionne bien, ce qui manque et ce qui gagnerait à être simplifié. Ne joignez pas de réservations réelles ou de données personnelles dans un signalement public ; un exemple fictif suffit généralement à reproduire un problème.
+
+## Nouveautés de la version 1.3.1
+
+- **Confort PMR localisé** : ajouter une personne PMR ne pousse plus toutes les tables hors salle. Les emplacements adaptés restent prioritaires et les groupes sont regroupés sur des tables voisines autant que possible.
+- **Disposition depuis un coin** : le remplissage respecte le côté choisi de part et d’autre d’une allée, les accolements et les dégagements près des zones, portes et obstacles.
+- **Sélection plus prévisible** : clic dans le vide pour désélectionner, nouvel objet sélectionné seul, respect de l’ordre des éléments superposés.
+- **Contrôles maîtrisés** : les remarques de superposition sans mobilier peuvent être ignorées puis rétablies. Les collisions de mobilier, défauts de confort et accès bloqués restent rouges et non ignorables.
+- Messages temporaires avec croix de fermeture et déverrouillage d’un événement accessible depuis sa fiche.
+
+Voir les [nouveautés 1.3.1 dans le wiki](https://github.com/LC-Soft-Workshop/Sallunio/wiki/Nouveautes-1.3.1) et le [changelog complet](CHANGELOG.md).
 
 ## Nouveautés de la version 1.3.0
 
