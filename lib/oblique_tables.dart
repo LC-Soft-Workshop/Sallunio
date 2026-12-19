@@ -54,6 +54,7 @@ Json obliqueSeatRectangle(Json t, Point<double> point, int slot) {
   final center = rotatedLocalPoint(t, local);
   final sw = vertical ? depth : width, sh = vertical ? width : depth;
   return {
+    if (adapted != null) '_pmrSeat': true,
     'x': number(t['x']) + center.x - sw / 2,
     'y': number(t['y']) + center.y - sh / 2,
     'w': sw,
@@ -68,15 +69,7 @@ Json obliqueSeatingView(Json p, Json t, Set<String> blocked) {
   if (!obliqueAngle(t) || furnitureUse(t) != furnitureUses.first) return t;
   var count = ordinaryCapacity(t, blocked);
   if (p['comfort'] != null) count = min(count, comfortableCapacity(t));
-  for (final place in adaptedPlaces(t)) {
-    count -= max(
-      0,
-      ((number(place['width'], .9) - number(t['_seatWidth'], .6)) /
-                  number(t['_seatWidth'], .6) -
-              .000001)
-          .ceil(),
-    );
-  }
+  count -= t['_requiredSeatLoss'] as int? ?? _seatLoss(t, blocked: blocked);
   final points = placeLabelPositions(t, max(0, count), blocked);
   final kept = <Point<double>>[];
   for (var i = 0; i < points.length; i++) {
@@ -99,14 +92,18 @@ List<Json> obliqueOccupiedShapes(
   if (t['kind'] != 'table' || furnitureUse(t) != furnitureUses.first) {
     return [t];
   }
-  final view = obliqueSeatingView(p, comfortTable(p, t), blocked);
+  final view = obliqueSeatingView(p, comfortTable(p, t, blocked), blocked);
   final points =
       view['_obliqueSeatPositions'] as List<Point<double>>? ??
       placeLabelPositions(
         view,
-        p['comfort'] == null
-            ? t['capacity'] as int
-            : min(t['capacity'] as int, comfortableCapacity(view)),
+        max(
+          0,
+          (p['comfort'] == null
+                  ? t['capacity'] as int
+                  : min(t['capacity'] as int, comfortableCapacity(view))) -
+              _seatLoss(view),
+        ),
         blocked,
       );
   return [
@@ -116,8 +113,9 @@ List<Json> obliqueOccupiedShapes(
   ];
 }
 
-double obliquePairGap(Json p, Json a, Json b) =>
-    furnitureUse(a) == furnitureUses[1] && furnitureUse(b) == furnitureUses[1]
+double obliquePairGap(Json p, Json a, Json b) => sharedTableClearance(p, a, b)
+    ? sharedFreeSpace(p, false)
+    : furnitureUse(a) == furnitureUses[1] && furnitureUse(b) == furnitureUses[1]
     ? max(
         max(tableCirculation(p, a), tableCirculation(p, b)),
         eventExhibitorGap(p),
@@ -210,8 +208,10 @@ bool obliqueTableFits(Json p, Json t, List<Json> others) {
     }
   }
   final shapes = obliqueOccupiedShapes(p, t);
-  final gap = tableCirculation(p, t);
+  final gap = eventCirculation(p);
+  final pmrGap = number(eventComfort(p)['pmrAisleWidth']);
   for (final seat in shapes.skip(1)) {
+    final gap = seat['_pmrSeat'] == true ? pmrGap : eventCirculation(p);
     final b = furnitureAabb(seat);
     if ((!allowed.contains('left') && number(b['x']) < gap - .000001) ||
         (!allowed.contains('top') && number(b['y']) < gap - .000001) ||
@@ -255,10 +255,18 @@ bool obliqueTableFits(Json p, Json t, List<Json> others) {
       return false;
     }
     final occupied = obliqueOccupiedShapes(p, other);
+    final shared = sharedTableClearance(p, t, other);
     for (final a in shapes) {
       for (final b in occupied) {
-        if (rotatedOverlap(a, b, isSeatingFurniture(other) ? gap : 0) ||
-            rotatedOverlap(b, a, isSeatingFurniture(other) ? gap : 0)) {
+        final clearance = !isSeatingFurniture(other)
+            ? 0.0
+            : shared
+            ? sharedFreeSpace(p, a['_pmrSeat'] == true || b['_pmrSeat'] == true)
+            : a['_pmrSeat'] == true || b['_pmrSeat'] == true
+            ? pmrGap
+            : gap;
+        if (rotatedOverlap(a, b, clearance) ||
+            rotatedOverlap(b, a, clearance)) {
           return false;
         }
       }
@@ -373,8 +381,11 @@ int arrangeObliqueTables(Json p, Json settings) {
     0,
     (gap, t) => max(gap, number(tableJoinSettings(p, t)['joinGap'])),
   );
-  final stepU = maxW + (joinShort ? junction : 2 * reserve + aisle);
-  final stepV = maxH + (joinLong ? junction : 2 * reserve + aisle);
+  final rowGap = targets.every((t) => sharedTableClearance(p, t, t))
+      ? sharedFreeSpace(p, false)
+      : aisle;
+  final stepU = maxW + (joinShort ? junction : 2 * reserve + rowGap);
+  final stepV = maxH + (joinLong ? junction : 2 * reserve + rowGap);
   final candidates = <Json>[];
   final placedSlots = <String, Json>{};
   if (strip > 0) {
@@ -462,7 +473,9 @@ int arrangeObliqueTables(Json p, Json settings) {
         .compareTo(number(b[standsOnly ? 'row' : 'v']));
     return d != 0 ? d : number(a['u']).compareTo(number(b['u']));
   });
+  var processedTables=0;
   for (final t in targets) {
+    placementProgress?.call('Placement en oblique',processedTables++,targets.length);
     var found = false;
     final available = <Json>[...candidates];
     if (p['joining'] != null && p['joining'] != 'Aucun') {

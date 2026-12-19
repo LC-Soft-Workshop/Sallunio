@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'dart:convert';
 import 'dart:ui' show PointerDeviceKind;
 
@@ -14,6 +16,29 @@ import 'layout_areas_test.dart' show fixture, area;
 import 'joining_test.dart' show table, type;
 
 void main() {
+  testWidgets('A stage can be marked on a zone named Podium', (t) async {
+    desktop(t);
+    final p = fixture()
+      ..['items'] = <Json>[
+        area('Podium', 1, 1, 8, 4)..['zoneExclusion'] = 'Oui',
+      ];
+    final store = SnapshotStore()..saved = p;
+    await t.pumpWidget(Tableo(store: store));
+    await t.pumpAndSettle();
+    final zone = find.byKey(const ValueKey('plan-item-Podium'));
+    await tapPlanItem(t, zone);
+    await t.pump(const Duration(milliseconds: 70));
+    await tapPlanItem(t, zone);
+    await t.pumpAndSettle();
+    final stage = find.text('Utiliser cette zone comme scène');
+    await t.ensureVisible(stage);
+    await t.pumpAndSettle();
+    await t.tap(stage);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Enregistrer').last);
+    await t.pumpAndSettle();
+    expect(rows(store.saved, 'items').first['stage'], 'Oui');
+  });
   testWidgets(
     'Other furniture is an inventory category without seating fields',
     (t) async {
@@ -23,7 +48,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Mobilier').first);
       await t.pumpAndSettle();
-      await t.tap(find.text('+ Type'));
+      await t.tap(find.text('Ajouter du mobilier'));
       await t.pumpAndSettle();
       await t.tap(find.text('Autre mobilier').last);
       await t.pumpAndSettle();
@@ -60,7 +85,9 @@ void main() {
       );
       await t.pumpAndSettle();
       final original = jsonEncode(store.saved);
-      await t.tap(find.text('Disposer mobilier'));
+      await t.tap(find.text('Aménager la salle'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Réorganiser le mobilier existant'));
       await t.pumpAndSettle();
       await t.tap(find.text('Zone et mobilier à disposer'));
       await t.pumpAndSettle();
@@ -69,15 +96,22 @@ void main() {
       await t.tap(find.text('Annuler').last);
       await t.pumpAndSettle();
       expect(jsonEncode(store.saved), original);
-      await t.tap(find.text('Disposer mobilier'));
+      await t.tap(find.text('Aménager la salle'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Réorganiser le mobilier existant'));
       await t.pumpAndSettle();
       await t.tap(find.text('Zone et mobilier à disposer'));
       await t.pumpAndSettle();
       await choose(t, 'Zone à aménager', 'A');
+      await t.ensureVisible(find.text('Réglages avancés'));
+      await t.tap(find.text('Réglages avancés'));
+      await t.pumpAndSettle();
       await t.ensureVisible(find.text('Appui sur les limites de la zone'));
       await choose(t, 'Appui sur les limites de la zone', 'Haut + bas');
       await t.ensureVisible(find.text('Disposer').last);
       await t.tap(find.text('Disposer').last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Appliquer'));
       await t.pumpAndSettle();
       expect(store.saved['layoutSelection']['area'], 'A');
       expect(
@@ -142,9 +176,9 @@ void main() {
       await t.pumpWidget(Tableo(store: store));
       await t.pumpAndSettle();
       final zone = find.byKey(const ValueKey('plan-item-Repas'));
-      await t.tap(zone);
+      await tapPlanItem(t, zone);
       await t.pump(const Duration(milliseconds: 70));
-      await t.tap(zone);
+      await tapPlanItem(t, zone);
       await t.pumpAndSettle();
       expect(find.text('Modifier Repas'), findsOneWidget);
       await choose(t, 'Zone aménageable', 'Oui');
@@ -202,7 +236,9 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      await t.tap(find.text('Disposer mobilier'));
+      await t.tap(find.text('Aménager la salle'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Réorganiser le mobilier existant'));
       await t.pumpAndSettle();
       await choose(t, 'Mode de disposition', 'Tables en oblique');
       await t.ensureVisible(find.text('Disposer').last);
@@ -211,6 +247,8 @@ void main() {
       expect(find.byKey(const ValueKey('layout-area-')), findsOneWidget);
       await t.ensureVisible(find.text('Enregistrer').last);
       await t.tap(find.text('Enregistrer').last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Appliquer'));
       await t.pumpAndSettle();
       expect(submitted, isNotNull);
       expect(submitted!['layoutSelection']['area'], '');

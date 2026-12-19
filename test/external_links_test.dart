@@ -41,6 +41,11 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Confort').last);
       await t.pumpAndSettle();
+      final access = find.text('Allées et accessibilité');
+      await t.ensureVisible(access);
+      await t.pumpAndSettle();
+      await t.tap(access);
+      await t.pumpAndSettle();
       await t.ensureVisible(find.text('Repères officiels d’accessibilité'));
       await t.pumpAndSettle();
       await t.tap(find.text('Repères officiels d’accessibilité'));

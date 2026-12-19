@@ -28,7 +28,9 @@ void main() {
       );
       await t.pumpAndSettle();
       final before = clone(store.saved);
-      await t.tap(find.text('Disposer mobilier'));
+      await t.tap(find.text('Aménager la salle'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Réorganiser le mobilier existant'));
       await t.pumpAndSettle();
       await t.tap(find.text('Disposer'));
       await t.pumpAndSettle();

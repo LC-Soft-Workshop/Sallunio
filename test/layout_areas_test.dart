@@ -5,6 +5,7 @@ import 'package:tableo/domain.dart';
 import 'package:tableo/event_backup.dart';
 import 'package:tableo/parcours.dart';
 import 'package:tableo/plan_export.dart';
+import 'package:tableo/room_3d.dart';
 
 import 'joining_test.dart' show table, type;
 
@@ -425,7 +426,10 @@ void main() {
           };
           arrangeSelection(p);
           final placed = tables(p).where((t) => !unplacedTable(p, t));
-          expect(placed.length, greaterThanOrEqualTo(mode == 'Oblique' ? 6 : 8));
+          expect(
+            placed.length,
+            greaterThanOrEqualTo(mode == 'Oblique' ? 6 : 8),
+          );
           for (final item in placed) {
             expect(layoutContains(sector, item), true);
             expect(rotatedOverlap(item, excluded), false);
@@ -573,8 +577,9 @@ void main() {
     }
   });
 
-  test('Support on internal area limits is saved and reflected in seating capacity', () {
+  test('An area keeps all seats by offsetting the seated edge', () {
     final p = fixture();
+    p['comfort']['seatWidth'] = .6;
     final sector = area('Dining', 5, 5, 8, 6);
     final piece = table('T1', 7, 7)..['type'] = 'meals';
     rows(p, 'items').addAll([sector, piece]);
@@ -596,11 +601,33 @@ void main() {
       ),
       0,
     );
-    expect(number(piece['y']), closeTo(5, .000001));
+    expect(
+      number(piece['y']),
+      closeTo(5 + number(p['comfort']['seatDepth']), .000001),
+    );
     expect(sector['layoutSettings']['wallSupport'], 'Mur haut');
-    expect(wallEdges(p, piece), contains('top'));
+    expect(wallEdges(p, piece), isEmpty);
+    expect(effectiveCapacity(p, piece), 6);
+    expect(RoomScene(p, {}).chairs, 6);
     expect(effectiveCapacity(p, piece), localCapacity);
     expect(fits(p, piece, physicalPlanItems(p)), true);
+  });
+  test('A tight area removes only the chairs against its boundary', () {
+    final p = fixture();
+    p['comfort']['seatWidth'] = .6;
+    final sector = area('Dining', 5, 5, 8, 1.5);
+    final piece = table('T1', 7, 5.2)..['type'] = 'meals';
+    rows(p, 'items').addAll([sector, piece]);
+    p['arrangementMode'] = 'Standard';
+    p['layoutSelection'] = {
+      'area': 'Dining',
+      'models': ['meals'],
+      'wallSupport': 'Haut + bas',
+    };
+    expect(arrangeSelection(p), 0);
+    expect(wallEdges(p, piece), contains('top'));
+    expect(effectiveCapacity(p, piece), 3);
+    expect(RoomScene(p, {}).chairs, 3);
   });
   test('Invalid sector calculation is atomic', () {
     final p = fixture(),

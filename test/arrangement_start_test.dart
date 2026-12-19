@@ -29,6 +29,136 @@ Json table(String id, {double w = 1.8, double h = .8}) => {
 };
 
 void main() {
+  test('18 tables beside a partial aisle with a bar, door and entrance', () {
+    final p = room(start: 'Haut gauche');
+    p['room']['width'] = 16.0;
+    p['arrangementAisle'] = 'centre';
+    p['arrangementMode'] = 'Standard';
+    Json block(
+      String id,
+      String kind,
+      double x,
+      double y,
+      double w,
+      double h,
+    ) => {
+      'kind': kind,
+      'id': id,
+      'label': id,
+      'shape': 'rectangle',
+      'x': x,
+      'y': y,
+      'w': w,
+      'h': h,
+      'fixed': true,
+    };
+    final aisle = block('centre', 'zone', 1, 3.98, 14.2, .91);
+    p['items'] = [
+      aisle,
+      block('bar', 'zone', 9.5, 0, 6.5, 1.25),
+      block('porte', 'door', 6, 0, 1, 1),
+      block('entrée', 'entry', 15.2, 3.98, .8, 1),
+      for (var i = 1; i <= 18; i++)
+        table('T$i', w: .8, h: 1.8)..['sides'] = 'Longs côtés',
+    ];
+    p['layoutSelection'] = {
+      'area': '',
+      'models': [layoutModelKey(tables(p).first)],
+    };
+    expect(arrangeSelection(p), 0);
+    expect(layoutSavedSettings(p, {'area': ''})['arrangementAisle'], 'centre');
+    for (final t in tables(p)) {
+      expect(fits(p, t, rows(p, 'items')), true);
+      expect(overlaps(t, aisle), false);
+      final y = number(t['y']);
+      if ((y - 2.18).abs() < .00001 || (y - 4.89).abs() < .00001) continue;
+      expect(
+        tables(p).any(
+          (a) =>
+              joinedEdges(p, t, a) != null &&
+              (number(a['x']) - number(t['x'])).abs() < .00001,
+        ),
+        true,
+        reason: t.toString(),
+      );
+    }
+  });
+  for (final horizontal in [true, false]) {
+    for (final corner in ['Haut gauche', 'Bas droite', 'Centre']) {
+      test(
+        'Columns start on both aisle edges, horizontal=$horizontal, $corner',
+        () {
+          final p = room(start: corner);
+          p['room']['width'] = horizontal ? 16.0 : 9.0;
+          p['room']['height'] = horizontal ? 9.0 : 16.0;
+          p['wallSupport'] = 'Tous les murs';
+          p['arrangementAisle'] = 'aisle';
+          final aisle = <String, dynamic>{
+            'kind': 'zone',
+            'shape': 'rectangle',
+            'id': 'aisle',
+            'label': 'Allée Centre',
+            'x': horizontal ? 1.0 : 3.97,
+            'y': horizontal ? 3.97 : 1.0,
+            'w': horizontal ? 14.0 : .91,
+            'h': horizontal ? 0.91 : 14.0,
+            'fixed': false,
+          };
+          p['items'] = [
+            aisle,
+            for (var i = 1; i <= 12; i++)
+              table('T$i', w: horizontal ? 0.8 : 1.8, h: horizontal ? 1.8 : .8)
+                ..['sides'] = 'Longs côtés',
+          ];
+          expect(arrange(p), 0);
+          final positions = tables(p)
+              .map((t) => number(t[horizontal ? 'y' : 'x']))
+              .toList();
+          expect(positions, contains(closeTo(2.17, .00001)));
+          expect(positions, contains(closeTo(4.88, .00001)));
+          for (final t in tables(p)) {
+            expect(
+              number(t[horizontal ? 'y' : 'x']),
+              anyOf([
+                for (final v in [.37, 2.17, 4.88, 6.68]) closeTo(v, .00001),
+              ]),
+            );
+            expect(overlaps(t, aisle), false);
+            expect(fits(p, t, rows(p, 'items')), true);
+          }
+        },
+      );
+    }
+  }
+  test('Aisle alignment respects clearance, doors and fixed items', () {
+    final p = room(start: 'Haut gauche');
+    p['joining'] = 'Aucun';
+    p['arrangementAisle'] = 'aisle';
+    final aisle = <String, dynamic>{
+      'kind': 'zone',
+      'id': 'aisle',
+      'label': 'Allée',
+      'x': 0.0,
+      'y': 4.0,
+      'w': 12.0,
+      'h': 1.0,
+      'mainAisle': 'Oui',
+    };
+    final fixed = table('fixed')
+      ..['fixed'] = true
+      ..['x'] = 1.0
+      ..['y'] = 1.0;
+    final door = {...aisle, 'id': 'door', 'kind': 'door', 'y': 5.0, 'w': 2.0}
+      ..remove('mainAisle');
+    final before = clone(fixed);
+    p['items'] = [aisle, fixed, door, table('t')..['sides'] = 'Longs côtés'];
+    expect(arrange(p), 0);
+    expect(fixed, before);
+    final t = tables(p).last;
+    expect(number(t['y']), anyOf(closeTo(2.65, .00001), closeTo(5.55, .00001)));
+    expect(fits(p, t, rows(p, 'items')), true);
+  });
+
   for (final corner in [
     'Haut gauche',
     'Haut droite',

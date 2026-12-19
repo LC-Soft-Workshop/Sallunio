@@ -3,8 +3,7 @@ import 'dart:math';
 import 'domain.dart';
 import 'parcours.dart';
 
-bool visibleInPlanPdf(Json item) =>
-    !(item['kind'] == 'zone' && item['zoneFill'] == 'Invisible');
+bool visibleInPlanPdf(Json item) => planFill(item) != 'Invisible';
 
 String _hex(int color) =>
     '#${(color & 0xffffff).toRadixString(16).padLeft(6, '0')}';
@@ -98,15 +97,14 @@ String planSvg(
             : occupied < capacity
             ? 0xffffd9ad
             : 0xffa9d8bf,
-      'zone' => zoneColors[item['zoneColor']] ?? zoneColors['Bleu']!,
+      'zone' || 'obstacle' => planStyleColor(item),
       'entry' => 0xffd3c3ed,
       'exit' => 0xfff6dc96,
       'door' => 0xfff6c4aa,
       _ => 0xffc6ceca,
     };
-    final fill = item['kind'] == 'zone' && item['zoneFill'] == 'Contour seul'
-        ? 'none'
-        : _hex(color);
+    final style = planFill(item);
+    final fill = style == 'Contour seul' ? 'none' : _hex(color);
     final shape = switch (item['shape']) {
       'cercle' =>
         'ellipse cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}"',
@@ -126,6 +124,8 @@ String planSvg(
         ? '#ff0000'
         : served
         ? '#1565c0'
+        : style == 'Contour seul'
+        ? _hex(planOutlineColor(color))
         : '#527567';
     svg.write(
       '<g transform="translate($x $y) rotate(${number(item['angle'])} ${w / 2} ${h / 2})"><$shape fill="$fill"/><defs><clipPath id="clip$index"><$shape/></clipPath></defs>',
@@ -143,14 +143,13 @@ String planSvg(
       }
       svg.write('</g>');
     }
-    if (item['zoneFill'] == 'Hachures' ||
-        item['zoneFill'] == 'Hachures croisées') {
+    if (style == 'Hachures' || style == 'Hachures croisées') {
       svg.write(
         '<g clip-path="url(#clip$index)" stroke="#527567" stroke-opacity="0.6">',
       );
       for (var start = -h; start < w + h; start += 9) {
         svg.write('<line x1="$start" y1="0" x2="${start + h}" y2="$h"/>');
-        if (item['zoneFill'] == 'Hachures croisées') {
+        if (style == 'Hachures croisées') {
           svg.write('<line x1="$start" y1="0" x2="${start - h}" y2="$h"/>');
         }
       }
@@ -161,13 +160,37 @@ String planSvg(
     );
     if (item['kind'] == 'table') {
       var mx = 7.0, my = h - 7;
-      for (final name in tableMarkers(p, item['id'])) {
+      final names = tableMarkers(p, item['id']);
+      final positions = showMarkers && names.contains('Mobilité / PMR')
+          ? pmrMarkerPositions(p, item, geometry, unit)
+          : <int, Point<double>>{};
+      if (positions.isNotEmpty) names.remove('Mobilité / PMR');
+      for (final name in names) {
+        while (positions.values.any(
+          (pt) => pt.distanceTo(Point(mx, my)) < 13,
+        )) {
+          mx += 14;
+          if (mx + 5 > w) {
+            mx = 7;
+            my -= 14;
+          }
+        }
         if (mx + 5 > w) {
           mx = 7;
           my -= 14;
         }
         if (showMarkers) svg.write(planMarkerSvg(name, markers[name]!, mx, my));
         mx += 14;
+      }
+      for (final point in positions.values) {
+        svg.write(
+          planMarkerSvg(
+            'Mobilité / PMR',
+            markers['Mobilité / PMR']!,
+            point.x,
+            point.y,
+          ),
+        );
       }
       if (conflict) {
         svg.write(

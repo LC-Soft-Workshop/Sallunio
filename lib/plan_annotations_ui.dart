@@ -465,16 +465,10 @@ extension _PlanAnnotations on _HomeState {
 
   Iterable<Widget> annotationResizeHandles(double scale) sync* {
     if (planReadOnly || measuring || rotationModeActive) return;
-    for (final item in rows(
-      p!,
-      'items',
-    ).where((i) => ['info', 'image', 'arrow'].contains(i['kind']))) {
-      final info = item['kind'] == 'info',
-          image = item['kind'] == 'image',
-          arrow = item['kind'] == 'arrow';
+    for (final item in rows(p!, 'items').where(isPlanAnnotation)) {
       final chosen = selectedPlanIds().contains(item['id']),
           editable = item['fixed'] != true;
-      if ((info || image || arrow) && chosen && editable) {
+      if (chosen && editable) {
         for (final corner in [
           (false, false),
           (true, false),
@@ -507,17 +501,19 @@ extension _PlanAnnotations on _HomeState {
                   final delta =
                       planPointer(d.globalPosition, scale) -
                       resizePointerOrigin;
-                  if (resizeRotatedBox(
+                  dragSnap.value = resizePlanObject(
+                    p!,
                     item,
                     origin,
                     delta.dx,
                     delta.dy,
                     corner.$1,
                     corner.$2,
+                    magnetic: snapActive,
+                    threshold: snapThreshold,
                     preserveAspect: HardwareKeyboard.instance.isShiftPressed,
-                  )) {
-                    geometryPreview.value++;
-                  }
+                  );
+                  geometryPreview.value++;
                 },
                 onPanEnd: (_) => finishPlanResize(),
                 onPanCancel: finishPlanResize,

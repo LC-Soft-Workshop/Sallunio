@@ -2,13 +2,13 @@
 
 <img src="assets/branding/sallunio.png" alt="Icône officielle de Sallunio" width="96">
 
-**Sallunio 1.3.1 (anciennement Tableo)** est une application Windows en français pour préparer les événements : plans de salle, mobilier, réservations, attribution des places, accueil et service.
+**Sallunio 1.4.0 (anciennement Tableo)** est une application Windows en français pour préparer les événements : plans de salle, mobilier, réservations, attribution des places, accueil et service.
 
 L’application fonctionne **localement, sans compte**. Vos événements restent sur votre ordinateur. Android, la sauvegarde en ligne, le travail collaboratif et les rôles sont envisagés pour une future version 2 et ne sont pas inclus dans cette version.
 
 ## Télécharger la dernière version
 
-**[Installer Sallunio depuis le Microsoft Store](https://apps.microsoft.com/detail/9PNHKMRHHJML)** — version signée par Microsoft ; les mises à jour suivent les réglages du Store et de Windows. GitHub propose les mêmes fonctionnalités en version portable. La version 1.3.1 du Store devient disponible après sa certification et sa publication par Microsoft.
+**[Installer Sallunio depuis le Microsoft Store](https://apps.microsoft.com/detail/9PNHKMRHHJML)** — version signée par Microsoft ; les mises à jour suivent les réglages du Store et de Windows. GitHub propose les mêmes fonctionnalités en version portable. La version 1.4.0 du Store devient disponible après sa certification et sa publication par Microsoft.
 
 **[Télécharger Sallunio pour Windows — ZIP](https://github.com/LC-Soft-Workshop/Sallunio/releases/latest/download/Sallunio-Windows.zip)**
 
@@ -20,6 +20,16 @@ Ce lien permanent télécharge la dernière version publiée. Le paquet est dest
 - [Signaler un problème ou proposer une amélioration](https://github.com/LC-Soft-Workshop/Sallunio/issues)
 
 Les retours des organisateurs sont les bienvenus : ce qui fonctionne bien, ce qui manque et ce qui gagnerait à être simplifié. Ne joignez pas de réservations réelles ou de données personnelles dans un signalement public ; un exemple fictif suffit généralement à reproduire un problème.
+
+## Nouveautés de la version 1.4.0
+
+- **Création guidée**. Choisissez une activité et indiquez votre objectif. Le mode personnalisé permet de combiner les usages.
+- **Mes salles**. Réutilisez le plan, les portes, les obstacles et le stock de la salle. Le nombre théorique de places est calculé avant disposition.
+- **Aménagement**. Comparez les essais pour atteindre un objectif ou rechercher la capacité maximale. Vérifiez les passages, les accès PMR et les distances devant la scène.
+- **Réservations**. Précisez le nombre de personnes ayant besoin d’un fauteuil et celui des accompagnants pour chaque groupe.
+- **Variantes et vue 3D**. Conservez plusieurs plans pour un événement, puis inspectez les rangées, les assises et les accès en trois dimensions.
+
+[Guide pratique de la version 1.4.0](https://github.com/LC-Soft-Workshop/Sallunio/wiki/Nouveautes-1.4.0)
 
 ## Nouveautés de la version 1.3.1
 

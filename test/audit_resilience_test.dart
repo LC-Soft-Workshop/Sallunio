@@ -71,13 +71,17 @@ void main() {
       Tableo(store: store, arrangementRunner: (p) async => arrangeProject(p)),
     );
     await t.pumpAndSettle();
-    await t.tap(find.text('Disposer mobilier'));
+    await t.tap(find.text('Aménager la salle'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Réorganiser le mobilier existant'));
     await t.pumpAndSettle();
     await choose(t, 'Mode de disposition', 'Sièges face à une scène');
     await t.tap(find.text('Disposer').last);
     await t.pumpAndSettle();
     await choose(t, 'Nombre d’allées intérieures', '0');
     await t.tap(find.text('Enregistrer').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Appliquer'));
     await t.pumpAndSettle();
     expect(store.saved['audienceSettings']['aisles'], 0);
     expect(t.takeException(), isNull);

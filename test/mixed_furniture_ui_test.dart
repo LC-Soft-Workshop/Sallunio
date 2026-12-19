@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -23,6 +25,14 @@ Finder field(String label) => find.byWidgetPredicate(
   (w) => w is TextField && w.decoration?.labelText == label,
 );
 Future<void> choose(WidgetTester t, String label, String value) async {
+  if (label == 'Mode de disposition') {
+    final card = find.text(value);
+    await t.ensureVisible(card);
+    await t.pumpAndSettle();
+    await t.tap(card);
+    await t.pumpAndSettle();
+    return;
+  }
   final f = dropdown(label);
   await t.ensureVisible(f);
   await t.tap(f);
@@ -46,7 +56,9 @@ void main() {
         Tableo(store: store, arrangementRunner: (p) async => arrangeProject(p)),
       );
       await t.pumpAndSettle();
-      await t.tap(find.text('Disposer mobilier'));
+      await t.tap(find.text('Aménager la salle'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Réorganiser le mobilier existant'));
       await t.pumpAndSettle();
       await choose(t, 'Mode de disposition', 'Sièges face à une scène');
       await t.tap(find.text('Disposer').last);
@@ -58,6 +70,8 @@ void main() {
       await t.ensureVisible(angle);
       await t.enterText(angle, '0');
       await save(t);
+      await t.tap(find.text('Appliquer'));
+      await t.pumpAndSettle();
       expect(store.saved['audienceSettings']['fanClearanceAngle'], 0.0);
       expect(eventComfort(store.saved)['fanSideGap'], 1.0);
       expect(t.takeException(), isNull);
@@ -203,7 +217,7 @@ void main() {
         number(rows(store.saved, 'groups').single['requestedMetres']),
         2.4,
       );
-      await t.tap(find.text('Tables').last);
+      await t.tap(find.text('Stand').last);
       await t.pumpAndSettle();
       expect(find.text('Stand de Exposant a'), findsOneWidget);
       await t.tap(find.text('Attribuer').first);
@@ -227,7 +241,9 @@ void main() {
         Tableo(store: store, arrangementRunner: (p) async => arrangeProject(p)),
       );
       await t.pumpAndSettle();
-      await t.tap(find.text('Disposer mobilier'));
+      await t.tap(find.text('Aménager la salle'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Réorganiser le mobilier existant'));
       await t.pumpAndSettle();
       await choose(t, 'Mode de disposition', 'Sièges face à une scène');
       await t.tap(find.text('Disposer').last);
@@ -239,6 +255,8 @@ void main() {
       expect(find.text('Scène'), findsWidgets);
       await choose(t, 'Mode de déploiement', audienceLayouts[2]);
       await save(t);
+      await t.tap(find.text('Appliquer'));
+      await t.pumpAndSettle();
       expect(store.saved['arrangementMode'], 'Scène');
       expect(tables(store.saved).any((v) => number(v['angle']) != 0), true);
       expect(t.takeException(), isNull);
@@ -261,9 +279,9 @@ void main() {
       await t.pumpAndSettle();
       final id = tables(store.saved).first['id'];
       final item = find.byKey(ValueKey('plan-item-$id'));
-      await t.tap(item);
+      await tapPlanItem(t, item);
       await t.pump(const Duration(milliseconds: 60));
-      await t.tap(item);
+      await tapPlanItem(t, item);
       await t.pumpAndSettle();
       expect(find.text('Modifier c0'), findsOneWidget);
       await save(t);

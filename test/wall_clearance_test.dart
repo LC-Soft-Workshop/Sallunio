@@ -81,7 +81,7 @@ void main() {
   );
 
   test(
-    'Authorised wall exempts only that wall; zones get no spacing margin',
+    'Authorised wall exempts only that wall, zone ends retain the aisle',
     () {
       final p = room();
       p['aisle'] = 1.2;
@@ -102,6 +102,10 @@ void main() {
         'w': .4,
         'h': .8,
       };
+      expect(fits(p, t, [zone]), false);
+      zone['x'] = 5.0;
+      expect(fits(p, t, [zone]), false); // Still occupied by the end chair.
+      zone['x'] = 5.55; // Chair depth (55 cm) plus the 1.20 m aisle.
       expect(fits(p, t, [zone]), true);
     },
   );

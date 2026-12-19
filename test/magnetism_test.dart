@@ -40,10 +40,86 @@ Json object(String kind, double x, double y, {double w = 2, double h = 2}) => {
 };
 
 void main() {
+  for (final kind in [
+    'zone',
+    'obstacle',
+    'entry',
+    'door',
+    'exit',
+    'image',
+    'info',
+    'text',
+    'arrow',
+  ]) {
+    test('$kind snaps to projected image edges when moved or resized', () {
+      final moving = object(kind, 2, 2);
+      final reference = object(kind == 'image' ? 'text' : 'image', 5, 5)
+        ..['fixed'] = true;
+      final p = scene([moving, reference]);
+      final original = clone(moving);
+      final snap = resizePlanObject(
+        p,
+        moving,
+        original,
+        .94,
+        .94,
+        true,
+        true,
+        magnetic: true,
+        preserveAspect: false,
+      );
+      expect(snap.active, true);
+      expect(snap.guides.length, 2);
+      expect(moving['w'], closeTo(3, .000001));
+      expect(moving['h'], closeTo(3, .000001));
+      expect(moving['x'], 2);
+      if (kind == 'text') expect(moving['fontSize'], 24);
+      final free = resizePlanObject(
+        p,
+        moving,
+        original,
+        .94,
+        .94,
+        true,
+        true,
+        magnetic: false,
+        preserveAspect: false,
+      );
+      expect(free.active, false);
+      expect(moving['w'], closeTo(2.94, .000001));
+      final aligned = magneticSnap(p, {moving['id']});
+      expect(aligned.dx, closeTo(.06, .000001));
+      expect(aligned.dy, closeTo(.06, .000001));
+      expect(reference['x'], 5);
+    });
+  }
+  test(
+    'Proportional magnetic resize preserves the opposite corner and aspect',
+    () {
+      final image = object('image', 2, 2, w: 4, h: 2);
+      final p = scene([image, object('zone', 7, 8)]);
+      resizePlanObject(
+        p,
+        image,
+        clone(image),
+        .93,
+        .2,
+        true,
+        true,
+        magnetic: true,
+        preserveAspect: true,
+      );
+      expect(image['w'], closeTo(5, .000001));
+      expect(image['h'], closeTo(2.5, .000001));
+      expect(image['x'], 2);
+      expect(image['y'], 2);
+    },
+  );
   test('Invisible unnamed zones have a useful magnetic cue', () {
     final a = table('a', 2.08, 3.05), zone = object('zone', 3.8, 3);
     zone['label'] = '';
     zone['zoneFill'] = 'Invisible';
+    zone['parcoursPassage'] = 'Oui';
     expect(magneticSnap(scene([a, zone]), {'a'}).label, 'Accroche : Zone');
   });
   test('Diagonal polygon wall snapping follows its inward normal', () {
@@ -112,6 +188,11 @@ void main() {
       final a = table('a', 2.08, 3.05),
           b = object(kind, 3.8, 3),
           p = scene([a, b], joining: 'Petits côtés');
+      if (kind == 'zone') {
+        // A reserved zone needs circulation. A marked aisle already provides it.
+        expect(magneticSnap(p, {'a'}).active, false);
+        b['parcoursPassage'] = 'Oui';
+      }
       final snap = magneticSnap(p, {'a'});
       expect(snap.active, true);
       applySnap(p, {'a'}, snap);

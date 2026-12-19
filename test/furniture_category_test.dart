@@ -20,11 +20,19 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Mobilier').first);
       await t.pumpAndSettle();
-      await t.tap(find.text('+ Type'));
+      await t.tap(find.text('Ajouter du mobilier'));
       await t.pumpAndSettle();
+      expect(field('Nombre de places assises'), findsOneWidget);
+      expect(find.textContaining('Les places sont incluses'), findsOneWidget);
+      expect(find.textContaining('Concert ou spectacle'), findsOneWidget);
+      expect(find.textContaining('brocante ou marché de Noël'), findsOneWidget);
+      expect(find.text('Réglages avancés'), findsOneWidget);
+      await t.enterText(field('Quantité disponible'), '6');
+      expect(value('Quantité autorisée'), '6');
       await t.tap(find.text('Chaise').last);
       await t.pumpAndSettle();
       expect(value('Nom du type'), 'Nouvelle chaise');
+      expect(find.textContaining('une chaise par spectateur'), findsOneWidget);
       expect(value('Largeur (m)'), '0.5');
       expect(value('Profondeur (m)'), '0.5');
       expect(
@@ -51,6 +59,10 @@ void main() {
       await t.tap(find.text('Banc').last);
       await t.pumpAndSettle();
       expect(value('Nom du type'), 'Nouveau banc');
+      expect(
+        find.textContaining('Pour un repas sur des bancs'),
+        findsOneWidget,
+      );
       expect(value('Longueur du banc (m)'), '2.0');
       expect(value('Profondeur (m)'), '0.4');
       await t.enterText(field('Nom du type'), 'Siège bleu');

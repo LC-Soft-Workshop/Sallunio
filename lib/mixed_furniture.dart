@@ -580,7 +580,7 @@ bool audienceFits(Json p, Json t, List<Json> others) {
   }
   return !others
       .where((b) => b['id'] != t['id'])
-      .any((b) => rotatedOverlap(t, b));
+      .any((b) => rotatedOverlap(t, b) || doorAccessConflict(p, t, b));
 }
 
 /// Positions only furniture. Reservation proximity is applied by allocation.
@@ -686,7 +686,13 @@ int arrangeAudience(Json p, Json settings) {
     );
     return accessibility != 0 ? accessibility : compareFurnitureNumbers(a, b);
   });
+  var processedSeats = 0;
   for (final t in targets) {
+    placementProgress?.call(
+      'Placement des sièges',
+      processedSeats++,
+      targets.length,
+    );
     final savedCursor = cursor;
     if (t['kind'] == 'pmr' && !arc && aisleCount > 0) {
       cursor =
@@ -859,7 +865,7 @@ void validateMixedFurniture(Json p) {
   }
 }
 
-void allocateNumberedSeats(Json p) {
+void allocateNumberedSeats(Json p, {Set<String>? eligible}) {
   final ts = tables(p)
       .where(
         (t) =>
@@ -877,9 +883,7 @@ void allocateNumberedSeats(Json p) {
   final designatedPmr = ts.any(
     (t) => t['kind'] == 'pmr' || adaptedPlaces(t).isNotEmpty,
   );
-  final capacities = {
-    for (final t in ts) t['id']: PlanGeometry(p, rows(p, 'items')).capacity(t),
-  };
+  final capacities = {for (final t in ts) t['id']: geometry.capacity(t)};
   final legacy = {
     for (final g in rows(p, 'groups').where((g) => !isStandBooking(g)))
       g['id']: assignedPeople(p, g),
@@ -919,18 +923,52 @@ void allocateNumberedSeats(Json p) {
     }
     g['alloc'] = <Json>[];
   }
+  void syncCounts(Json g) {
+    final counts = <String, int>{};
+    for (final s in (g['seats'] as List).cast<Json>()) {
+      final id = s['table'];
+      if (id != null) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    g['alloc'] = [
+      for (final entry in counts.entries)
+        {'table': entry.key, 'count': entry.value},
+    ];
+  }
+
   for (final g in groupsToPlace) {
+    syncCounts(g);
+  }
+  for (final g in groupsToPlace) {
+    if (g['locked'] == true) continue;
+    final forbidden = <String>{
+      for (final other in groupsToPlace)
+        if (other['separate'] == g['id'] || g['separate'] == other['id'])
+          for (final allocation in other['alloc'])
+            allocation['table'] as String,
+    };
     final seats = (g['seats'] as List).cast<Json>();
+    int priority(Json s) => s['need'] == 'Fauteuil'
+        ? 0
+        : (s['need'] ?? '') != ''
+        ? 1
+        : (s['companion'] ?? '') != ''
+        ? 2
+        : 3;
     final order = [...seats]
-      ..sort(
-        (a, b) => (b['need'] == 'Fauteuil' ? 1 : 0).compareTo(
-          a['need'] == 'Fauteuil' ? 1 : 0,
-        ),
-      );
+      ..sort((a, b) {
+        final cmp = priority(a).compareTo(priority(b));
+        return cmp != 0 ? cmp : (a['number'] as int).compareTo(b['number']);
+      });
     for (final seat in order) {
       if (seat['table'] != null || freeSeating(p)) continue;
       final child = (seat['number'] as int) <= (g['childChairs'] as int? ?? 0);
       final candidates = ts
+          .where(
+            (t) =>
+                !forbidden.contains(t['id']) &&
+                ((g['reserved'] ?? '') == '' || g['reserved'] == t['id']),
+          )
+          .where((t) => eligible == null || eligible.contains(t['id']))
           .where((t) => t['shape'] != 'chaise enfant' || child)
           .where(
             (t) => seat['need'] == 'Fauteuil' && designatedPmr
@@ -963,20 +1001,49 @@ void allocateNumberedSeats(Json p) {
       );
 
       for (final t in candidates) {
-        final n = capacities[t['id']]!;
+        final needsSpace = t['kind'] == 'table' && (seat['need'] ?? '') != '';
+        var n = geometry.capacity(t);
+        final adapted = <int>{};
+        if (needsSpace) {
+          seat['table'] = t['id'];
+          syncCounts(g);
+          final trial = PlanGeometry(p, rows(p, 'items'));
+          n = trial.capacity(t);
+          adapted.addAll(
+            adaptedPlaces(trial.view(t)).map((a) => a['slot'] as int),
+          );
+          final ok =
+              n >= occupancy(p, t['id']) &&
+              !taken.any(
+                (key) =>
+                    key.startsWith("${t['id']}:") &&
+                    int.parse(key.split(':').last) >= n,
+              ) &&
+              fits(p, t, rows(p, 'items'), geometry: trial);
+          seat.remove('table');
+          syncCounts(g);
+          if (!ok) continue;
+        }
         final blocked = (t['blockedSlots'] as List? ?? []).cast<int>();
         // Blocked places retain their numbers; they are skipped, never renumbered.
         final physical = n;
         int? slot;
-        final slots = List.generate(physical, (i) => i)
-            .where(
-              (i) =>
-                  seat['need'] != 'Fauteuil' ||
-                  !designatedPmr ||
-                  t['kind'] == 'pmr' ||
-                  adaptedPlaces(t).any((a) => a['slot'] == i),
-            )
-            .toList();
+        final slots =
+            _seatOrder(
+                  p,
+                  t,
+                  geometry,
+                  physical,
+                  (i) => taken.contains('${t['id']}:$i'),
+                )
+                .where(
+                  (i) =>
+                      seat['need'] != 'Fauteuil' ||
+                      !designatedPmr ||
+                      t['kind'] == 'pmr' ||
+                      adaptedPlaces(t).any((a) => a['slot'] == i),
+                )
+                .toList();
         if ((seat['need'] ?? '').toString().isNotEmpty &&
             eventComfort(p)['preferMainAisles'] == 'Oui') {
           slots.sort(
@@ -989,7 +1056,27 @@ void allocateNumberedSeats(Json p) {
             ).compareTo(pmrPlaceDistance(p, t, b, guides, geometry)),
           );
         }
-        for (final i in slots) {
+        if (companion?['table'] == t['id'] &&
+            companion?['slot'] is int &&
+            !needsSpace) {
+          final points = placeLabelPositions(
+            geometry.view(t),
+            n,
+            geometry.blocked[t['id']] ?? {},
+          );
+          final ref = companion!['slot'] as int;
+          if (ref >= 0 && ref < points.length && points.length >= n) {
+            slots.sort(
+              (a, b) => points[a]
+                  .distanceTo(points[ref])
+                  .compareTo(points[b].distanceTo(points[ref])),
+            );
+          }
+        }
+        for (final i in [
+          ...slots.where(adapted.contains),
+          ...slots.where((i) => !adapted.contains(i)),
+        ]) {
           if (!blocked.contains(i) && !taken.contains('${t['id']}:$i')) {
             slot = i;
             break;
@@ -999,18 +1086,11 @@ void allocateNumberedSeats(Json p) {
         seat['table'] = t['id'];
         seat['slot'] = slot;
         taken.add('${t['id']}:$slot');
+        if (needsSpace) syncCounts(g);
         break;
       }
     }
-    final counts = <String, int>{};
-    for (final seat in seats) {
-      if (seat['table'] != null) {
-        counts[seat['table']] = (counts[seat['table']] ?? 0) + 1;
-      }
-    }
-    g['alloc'] = [
-      for (final e in counts.entries) {'table': e.key, 'count': e.value},
-    ];
+    syncCounts(g);
   }
 }
 

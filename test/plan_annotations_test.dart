@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -149,7 +151,7 @@ void main() {
       await t.pumpAndSettle();
       final info = rows(store.saved, 'items').single;
       final key = find.byKey(ValueKey('annotation-label-${info['id']}'));
-      await t.drag(key, const Offset(30, -30));
+      await dragPlanItem(t, key, const Offset(30, -30));
       await t.pumpAndSettle();
       expect(rows(store.saved, 'items').single['labelDx'], greaterThan(0));
       await clickTool(t, 'add');

@@ -1,4 +1,7 @@
+import 'plan_gestures.dart';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tableo/domain.dart';
@@ -14,6 +17,11 @@ Future<void> clickTool(WidgetTester tester, String id) async {
       : id == 'labels'
       ? 'display'
       : id;
+  if (tool(target).evaluate().isEmpty) {
+    await tester.ensureVisible(find.byKey(const ValueKey('plan-more-tools')));
+    await tester.tap(find.byKey(const ValueKey('plan-more-tools')));
+    await tester.pumpAndSettle();
+  }
   await tester.ensureVisible(tool(target));
   await tester.pumpAndSettle();
   await tester.tap(tool(target));
@@ -39,6 +47,93 @@ Json paintedTable(WidgetTester tester, String id) => tester
 
 void main() {
   testWidgets(
+    'Fix position becomes available and shows the locked state after a selection',
+    (t) async {
+      desktop(t);
+      final store = SnapshotStore();
+      final id = tables(store.saved).first['id'];
+      await t.pumpWidget(Tableo(store: store));
+      await t.pumpAndSettle();
+      await t.tapAt(t.getCenter(find.byKey(ValueKey('plan-item-$id'))));
+      await t.pump(const Duration(milliseconds: 350));
+      await t.pumpAndSettle();
+      final more = find.byKey(const ValueKey('plan-more-tools'));
+      await t.ensureVisible(more);
+      await t.tap(more);
+      await t.pumpAndSettle();
+      expect(t.widget<IconButton>(tool('fixed')).onPressed, isNotNull);
+      await t.tap(tool('fixed'));
+      await t.pumpAndSettle();
+      await t.tap(more);
+      await t.pumpAndSettle();
+      expect(t.widget<IconButton>(tool('fixed')).isSelected, isTrue);
+      expect(tables(store.saved).first['fixed'], isTrue);
+    },
+  );
+  testWidgets(
+    'Only actionable plan tools react to the mouse, including nested menus',
+    (t) async {
+      desktop(t);
+      await t.pumpWidget(Tableo(store: SnapshotStore()));
+      await t.pumpAndSettle();
+      final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      Color? fill(Finder target) => t
+          .widgetList<DecoratedBox>(
+            find.descendant(of: target, matching: find.byType(DecoratedBox)),
+          )
+          .map((w) => w.decoration)
+          .whereType<BoxDecoration>()
+          .singleWhere((d) => d.border != null)
+          .color;
+      Future<void> hover(Finder target) async {
+        await mouse.moveTo(t.getCenter(target));
+        await t.pumpAndSettle();
+      }
+
+      final more = find.byKey(const ValueKey('plan-more-tools'));
+      await t.ensureVisible(more);
+      await t.pumpAndSettle();
+      final normal = fill(more);
+      await hover(more);
+      expect(fill(more), isNot(normal));
+      await t.tap(more);
+      await t.pumpAndSettle();
+      expect(fill(more), isNot(normal));
+      final disabled = fill(tool('fixed'));
+      await hover(tool('fixed'));
+      expect(fill(tool('fixed')), disabled);
+      expect(t.widget<IconButton>(tool('fixed')).onPressed, isNull);
+      expect(
+        t.widget<PopupMenuButton<String>>(tool('layers')).enabled,
+        isFalse,
+      );
+      final idle = fill(tool('measure'));
+      await hover(tool('measure'));
+      expect(fill(tool('measure')), isNot(idle));
+      await t.tap(tool('measure'));
+      await t.pumpAndSettle();
+      await t.tap(more);
+      await t.pumpAndSettle();
+      expect(t.widget<IconButton>(tool('measure')).isSelected, isTrue);
+      expect(fill(tool('measure')), isNot(idle));
+      final menu = tool('wall');
+      final original = fill(menu);
+      await hover(menu);
+      expect(fill(menu), isNot(original));
+      await t.tap(menu);
+      await t.pumpAndSettle();
+      await mouse.moveTo(Offset.zero);
+      await t.pumpAndSettle();
+      expect(fill(menu), isNot(original));
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      expect(fill(menu), original);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'Square tools occupy the left canvas edge; rotation appears once',
     (tester) async {
       desktop(tester);
@@ -49,17 +144,10 @@ void main() {
         'magnet',
         'display',
         'select',
-        'filter',
         'rotate',
-        'measure',
-        'adapted',
-        'fixed',
         'edit',
         'add',
-        'clear-room',
         'settings',
-        'joining',
-        'wall',
         'center',
       ]) {
         expect(tool(name), findsOneWidget);
@@ -67,6 +155,22 @@ void main() {
         expect(size.width, 38);
         expect(size.height, 38);
       }
+      await tester.ensureVisible(find.byKey(const ValueKey('plan-more-tools')));
+      await tester.tap(find.byKey(const ValueKey('plan-more-tools')));
+      await tester.pumpAndSettle();
+      for (final name in [
+        'filter',
+        'measure',
+        'adapted',
+        'fixed',
+        'clear-room',
+        'joining',
+        'wall',
+      ]) {
+        expect(tool(name), findsOneWidget);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
       final item = find.byKey(
         ValueKey('plan-item-${tables(store.saved)[0]['id']}'),
       );
@@ -124,7 +228,12 @@ void main() {
           .checked,
       true,
     );
-    await tester.tap(find.text('Afficher les noms sur le mobilier'));
+    await tester.tap(
+      find.ancestor(
+        of: find.text('Afficher les noms sur le mobilier'),
+        matching: find.byType(CheckedPopupMenuItem<String>),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
@@ -192,7 +301,7 @@ void main() {
     await tester.pumpWidget(Tableo(store: store));
     await tester.pumpAndSettle();
     final item = find.byKey(const ValueKey('plan-item-a'));
-    await tester.tap(item);
+    await tapPlanItem(tester, item);
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
@@ -224,7 +333,7 @@ void main() {
     zone['fixed'] = false;
     await tester.pumpWidget(Tableo(store: store));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey('plan-item-${zone['id']}')));
+    await tapPlanItem(tester, find.byKey(ValueKey('plan-item-${zone['id']}')));
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
     await clickTool(tester, 'fixed');

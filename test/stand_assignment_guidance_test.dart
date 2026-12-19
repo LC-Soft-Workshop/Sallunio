@@ -51,7 +51,7 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.text('Réservations').first);
         await t.pumpAndSettle();
-        await t.tap(find.text('2. Attribuer les groupes aux tables'));
+        await t.tap(find.text('Attribuer automatiquement'));
         await t.pumpAndSettle();
         expect(
           find.text('Utiliser ces tables pour les stands ?'),

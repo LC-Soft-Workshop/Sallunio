@@ -116,6 +116,8 @@ void main() {
         find.widgetWithText(ListTile, hard.title),
       );
       expect(tile.trailing, isNull);
+      expect(tile.onTap, isNotNull);
+      expect(hard.itemIds.length, 2);
       expect((tile.leading as Icon).color, Colors.red);
       await t.tap(find.text('Ignorer'));
       await t.pumpAndSettle();

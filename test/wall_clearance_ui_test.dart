@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tableo/domain.dart';
@@ -24,9 +26,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Disposer mobilier'));
+      await tester.tap(find.text('Aménager la salle'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Réorganiser le mobilier existant'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Disposer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Appliquer'));
       await tester.pumpAndSettle();
       final pending = tables(p).where((t) => unplacedTable(p, t)).toList();
       expect(pending, isNotEmpty);
@@ -50,7 +56,7 @@ void main() {
               as ItemPainter;
       expect(painter.conflict, true);
       expect(painter.item['unplacedByArrangement'], true);
-      await tester.tap(target);
+      await tapPlanItem(tester, target);
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       final selectedPainter =

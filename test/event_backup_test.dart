@@ -163,7 +163,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Fichiers ▾'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Exporter projet'));
+      await tester.tap(find.text('Sauvegarder une copie'));
       await tester.pumpAndSettle();
       await tester.tap(
         find.widgetWithText(CheckboxListTile, 'Tout sauvegarder'),
@@ -205,7 +205,7 @@ void main() {
       );
       await tester.tap(find.text('Fichiers ▾'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Importer projet'));
+      await tester.tap(find.text('Importer une sauvegarde'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find

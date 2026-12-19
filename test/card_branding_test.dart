@@ -59,20 +59,15 @@ void main() {
             w.decoration?.labelText ==
                 'Phrase sur les fiches de table (facultative)',
       );
-      final activity = find.byWidgetPredicate(
-        (w) =>
-            w is DropdownButtonFormField<String> &&
-            w.decoration.labelText == 'Activité',
-      );
       final meals = find.byWidgetPredicate(
         (w) =>
             w is DropdownButtonFormField<String> &&
             w.decoration.labelText == 'Prévoir des repas',
       );
-      await tester.tap(activity);
-      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Soirée').last);
       await tester.tap(find.text('Soirée').last);
       await tester.pumpAndSettle();
+      await tester.ensureVisible(meals);
       await tester.tap(meals);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Non').last);
@@ -82,11 +77,14 @@ void main() {
             w is DropdownButtonFormField<String> &&
             w.decoration.labelText == 'Côtés assis par défaut',
       );
+      await tester.ensureVisible(seating);
       await tester.tap(seating);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Tous côtés').last);
       await tester.pumpAndSettle();
+      await tester.ensureVisible(phrase);
       await tester.enterText(phrase, 'Bienvenue à notre soirée');
+      await tester.ensureVisible(find.text('Choisir un logo'));
       await tester.tap(find.text('Choisir un logo'));
       for (
         var i = 0;
@@ -111,7 +109,9 @@ void main() {
       expect(store.saved['room']['mealService'], isNull);
       await tester.tap(find.text('Propriétés'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(phrase);
       await tester.enterText(phrase, 'Annulé');
+      await tester.ensureVisible(meals);
       await tester.tap(meals);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Oui').last);
@@ -122,6 +122,7 @@ void main() {
       expect(store.saved['mealService'], 'Non');
       await tester.tap(find.text('Propriétés'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Retirer le logo'));
       await tester.tap(find.text('Retirer le logo'));
       await tester.tap(find.text('Enregistrer'));
       await tester.pumpAndSettle();

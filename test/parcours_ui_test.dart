@@ -147,18 +147,16 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Disposer mobilier'));
+        await tester.tap(find.text('Aménager la salle'));
         await tester.pumpAndSettle();
-        expect(find.text('Mode de disposition'), findsOneWidget);
-        await tester.tap(find.text('Mode de disposition'));
+        await tester.tap(find.text('Réorganiser le mobilier existant'));
         await tester.pumpAndSettle();
+        expect(find.text('Standard'), findsOneWidget);
         expect(
           find.text('Parcours des exposants en S'),
           parcoursAvailable(p) ? findsWidgets : findsNothing,
         );
         expect(find.text('Tables en oblique'), findsWidgets);
-        await tester.tap(find.text('Standard').last);
-        await tester.pumpAndSettle();
         await tester.tap(find.text('Annuler'));
         await tester.pumpAndSettle();
       }
@@ -174,7 +172,9 @@ void main() {
     final before = clone(p);
     await tester.pumpWidget(Tableo(store: MemoryStore([p])));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Disposer mobilier'));
+    await tester.tap(find.text('Aménager la salle'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Réorganiser le mobilier existant'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('parcours-gap')), findsNothing);
     expect(
@@ -200,17 +200,16 @@ void main() {
       Tableo(store: MemoryStore([p]), arrangementRunner: immediateArrangement),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Disposer mobilier'));
+    await tester.tap(find.text('Aménager la salle'));
     await tester.pumpAndSettle();
-    final mode = find.widgetWithText(
-      DropdownButtonFormField<String>,
-      'Standard',
-    );
-    await tester.tap(mode);
+    await tester.tap(find.text('Réorganiser le mobilier existant'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Parcours des exposants en S'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Parcours des exposants en S').last);
     await tester.pumpAndSettle();
     expect(find.text('Parcours fermé'), findsOneWidget);
+    await tester.ensureVisible(find.text('Parcours fermé'));
     await tester.tap(
       find.widgetWithText(DropdownButtonFormField<String>, 'Parcours fermé'),
     );
@@ -220,6 +219,8 @@ void main() {
     expect(find.byKey(const ValueKey('parcours-gap')), findsNothing);
     expect(find.byKey(const ValueKey('parcours-gap-info')), findsOneWidget);
     await tester.tap(find.text('Disposer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Appliquer'));
     await tester.pumpAndSettle();
     expect(parcoursCurrent(p), true);
     expect(p['comfort'], before['comfort']);

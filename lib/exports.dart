@@ -806,7 +806,9 @@ Future<void> exportPdf(
           '$count',
           if (mealsEnabled(p)) group['meal'],
           [
-            if ((group['needs'] ?? '').toString().isNotEmpty) group['needs'],
+            for (final index in groupTablePeople(group)[table['id']] ?? <int>[])
+              if (individualSeat(group, index)['need'] != '')
+                individualSeat(group, index)['need'],
             if (mealsEnabled(p) &&
                 (group['allergy'] ?? '').toString().isNotEmpty)
               'Allergies : ${group['allergy']}',

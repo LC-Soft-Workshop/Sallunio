@@ -1,5 +1,10 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tableo/domain.dart';
+import 'package:tableo/plan_export.dart';
+import 'package:tableo/main.dart' show Tableo;
+
+import 'attributions_test.dart' show SnapshotStore, desktop;
 
 import 'joining_test.dart' show plan, table;
 
@@ -27,6 +32,166 @@ Json fixture(List<Json> items, List<Json> groups) {
 }
 
 void main() {
+  testWidgets('Loto screen draws the T2 hexagon at the aisle, not beside T3', (
+    tester,
+  ) async {
+    desktop(tester);
+    final store = SnapshotStore();
+    final p = store.saved;
+    p['room']['width'] = 16.0;
+    p['room']['height'] = 9.0;
+    p['room']['polygon'] = '';
+    p['comfort'] = {...comfortableDefaults(p), 'preferMainAisles': 'Oui'};
+    p['arrangementAisle'] = 'centre';
+    p['items'] = [
+      {
+        'kind': 'zone',
+        'label': 'Allée Centre',
+        'id': 'centre',
+        'x': 2.5,
+        'y': 4.0,
+        'w': 12.5,
+        'h': 1.2,
+        'shape': 'rectangle',
+        'fixed': false,
+      },
+      for (var col = 0; col < 6; col++)
+        for (var row = 0; row < 3; row++)
+          table(
+            'T${col * 3 + row + 1}',
+            4 + col * 1.7,
+            [2.2, 5.2, 7.0][row],
+            w: .8,
+            h: 1.8,
+          )..['rotation'] = 90,
+    ];
+    p['groups'] = [
+      {
+        ...rows(p, 'groups').first,
+        'needs': 'Fauteuil',
+        'count': 12,
+        'alloc': [
+          {'table': 'T2', 'count': 6},
+          {'table': 'T3', 'count': 6},
+        ],
+      },
+    ];
+    await tester.pumpWidget(Tableo(store: store));
+    await tester.pumpAndSettle();
+    final box = tester.getRect(find.byKey(const ValueKey('plan-item-T2')));
+    final marker = find.byWidgetPredicate(
+      (w) => w.key.toString().contains('pmr-marker-T2-'),
+    );
+    expect(marker, findsOneWidget);
+    final center = tester.getCenter(marker);
+    expect(box.contains(center), isTrue);
+    expect(center.dy - box.top, lessThan(box.height / 3));
+    expect(tester.takeException(), isNull);
+  });
+  for (final reference in ['alignment', 'marked', 'default', 'named']) {
+    test('Loto T2 and T3: PMR faces the central aisle ($reference)', () {
+      final t2 = table('T2', 4, 5.2, w: .8, h: 1.8)..['rotation'] = 90;
+      final t3 = table('T3', 4, 7, w: .8, h: 1.8)..['rotation'] = 90;
+      final g = group('G', 12, pmr: true)
+        ..['alloc'] = [
+          {'table': 'T2', 'count': 6},
+          {'table': 'T3', 'count': 6},
+        ];
+      for (final seat in g['seats']) {
+        seat['meal'] = 'Normal';
+      }
+      final aisle = <String, dynamic>{
+        'kind': 'zone',
+        'label': 'Allée Centre',
+        'id': 'centre',
+        'x': 2.5,
+        'y': 4.0,
+        'w': 12.5,
+        'h': 1.2,
+        'zoneFill': 'Hachures',
+        'mainAisle': reference == 'marked' ? 'Oui' : 'Non',
+      };
+      final p = fixture(
+        [
+          t2,
+          t3,
+          aisle,
+          {
+            'kind': 'entry',
+            'id': 'door',
+            'x': 15.0,
+            'y': 4.0,
+            'w': 1.0,
+            'h': 1.2,
+          },
+          for (var col = 0; col < 6; col++)
+            for (var row = 0; row < 3; row++)
+              if (col > 0 || row == 0)
+                table(
+                  'T${col * 3 + row + 1}',
+                  4 + col * 1.7,
+                  [2.2, 5.2, 7.0][row],
+                  w: .8,
+                  h: 1.8,
+                )..['rotation'] = 90,
+        ],
+        [g],
+      );
+      p['room'] = {'width': 16.0, 'height': 9.0};
+      if (reference == 'alignment' || reference == 'default') {
+        p['arrangementAisle'] = 'centre';
+      }
+      if (reference == 'default') {
+        p.remove('comfort');
+      } else {
+        p['comfort']['preferMainAisles'] = 'Oui';
+      }
+      final geo = PlanGeometry(p, rows(p, 'items'));
+      final point = pmrMarkerPositions(p, t2, geo, 35.7).values.single;
+      // The centre of a 90 cm space is farther from the end than a chair.
+      expect(geo.capacity(t2), 5);
+      expect(point.y, lessThan(1.8 * 35.7 / 3));
+      expect(pmrMarkerPositions(p, t3, geo, 35.7), isEmpty);
+      expect(pmrMarkerPositions(p, t2, geo, 100).values.single.y, lessThan(60));
+      expect(mainAisleGuides(p).single.$1.y, closeTo(4.6, .001));
+    });
+  }
+  test('Purple marker follows the closest real aisle seat and respects a pinned place', () {
+    final t = table('T', 4, 5);
+    final g = group('G', 2, pmr: true)
+      ..['alloc'] = [
+        {'table': 'T', 'count': 2},
+      ];
+    final aisle = <String, dynamic>{
+      'kind': 'zone',
+      'label': 'Allée',
+      'id': 'aisle',
+      'mainAisle': 'Oui',
+      'x': 5.4,
+      'y': 3.0,
+      'w': 1.2,
+      'h': .8,
+    };
+    final p = fixture([t, aisle], [g]);
+    for (final seat in g['seats']) {
+      seat['meal'] = 'Normal';
+    }
+    p['comfort']['preferMainAisles'] = 'Oui';
+    final geo = PlanGeometry(p, rows(p, 'items'));
+    final positions = pmrMarkerPositions(p, t, geo, 100);
+    final point = positions.values.single;
+    expect(point.x, greaterThan(120));
+    expect(point.y, 7);
+    expect(tablePeople(p, t, geo)[positions.keys.single]?['index'], 0);
+    expect(
+      planSvg(p),
+      contains(planMarkerSvg('Mobilité / PMR', 0xff6a1b9a, point.x, point.y)),
+    );
+    g['seats'][0].addAll({'table': 'T', 'slot': 3});
+    expect(pmrMarkerPositions(p, t, geo, 100).keys.single, 3);
+    p['comfort']['preferMainAisles'] = 'Non';
+    expect(pmrMarkerPositions(p, t, geo, 100), isEmpty);
+  });
   test(
     'An ordinary group cannot consume the designated slot before a PMR group',
     () {
@@ -79,9 +244,10 @@ void main() {
       final ts = [
         table('T6', 8, 3, w: 2.4),
         table('T7', 5.6, 3, w: 2.4),
-        table('T8', 8, 7, w: 2.4),
-        table('T9', 5.6, 7, w: 2.4),
-        table('T10', 8, 11, w: 2.4),
+        // Keep 3.5 m clear of the tabletop for wheelchair + aisle + chair.
+        table('T8', 8, 7.3, w: 2.4),
+        table('T9', 5.6, 7.3, w: 2.4),
+        table('T10', 8, 11.6, w: 2.4),
       ];
       for (final t in [ts.first, ts.last]) {
         t['adaptedPlaces'] = [

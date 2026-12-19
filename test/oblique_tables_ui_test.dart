@@ -28,7 +28,9 @@ void main() {
         Tableo(store: store, arrangementRunner: (p) async => arrangeProject(p)),
       );
       await t.pumpAndSettle();
-      await t.tap(find.text('Disposer mobilier'));
+      await t.tap(find.text('Aménager la salle'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Réorganiser le mobilier existant'));
       await t.pumpAndSettle();
       await choose(t, 'Mode de disposition', 'Tables en oblique');
       await t.tap(find.text('Disposer').last);
@@ -45,6 +47,8 @@ void main() {
       await choose(t, 'Zone de référence (facultative)', 'Estrade centrale');
       await t.ensureVisible(find.text('Enregistrer').last);
       await t.tap(find.text('Enregistrer').last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Appliquer'));
       await t.pumpAndSettle();
       expect(store.saved['arrangementMode'], 'Oblique');
       expect(store.saved['obliqueSettings']['reference'], 'z');
@@ -64,7 +68,9 @@ void main() {
       Tableo(store: store, arrangementRunner: (p) async => arrangeProject(p)),
     );
     await t.pumpAndSettle();
-    await t.tap(find.text('Disposer mobilier'));
+    await t.tap(find.text('Aménager la salle'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Réorganiser le mobilier existant'));
     await t.pumpAndSettle();
     await choose(t, 'Mode de disposition', 'Tables en oblique');
     await t.tap(find.text('Disposer').last);

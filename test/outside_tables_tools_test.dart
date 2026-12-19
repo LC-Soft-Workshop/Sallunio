@@ -68,6 +68,8 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
       }
+      await tester.tap(find.byKey(const ValueKey('plan-more-tools')));
+      await tester.pumpAndSettle();
       final remove = find.byKey(const ValueKey('plan-tool-remove-outside'));
       expect(tester.widget<IconButton>(remove).onPressed, isNotNull);
       await tester.ensureVisible(remove);
@@ -79,7 +81,11 @@ void main() {
         unorderedEquals(['inside', 'collision', 'fixed-outside']),
       );
       expect(p['types'], before['types']);
+      await tester.tap(find.byKey(const ValueKey('plan-more-tools')));
+      await tester.pumpAndSettle();
       expect(tester.widget<IconButton>(remove).onPressed, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(add);
       await tester.tap(add);
       await tester.pumpAndSettle();

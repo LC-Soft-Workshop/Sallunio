@@ -1,4 +1,5 @@
 import 'flutter_paths.dart';
+import 'guided_helpers.dart' show waitForText;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -44,13 +45,19 @@ void main() {
       await tester.tap(find.text('Mobilier').first);
       await tester.pumpAndSettle();
       expect(find.text('Ajouter au plan'), findsWidgets);
-      expect(find.text('Ajouter tout'), findsNWidgets(2));
+      final actions = tester.widgetList<TextButton>(
+        find.ancestor(
+          of: find.text('Ajouter tout', skipOffstage: false),
+          matching: find.byType(TextButton, skipOffstage: false),
+        ),
+      );
+      expect(actions.where((button) => button.onPressed != null), hasLength(2));
       await tester.tap(find.byType(DropdownButtonFormField<String>).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Petits côtés').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Ajouter tout le mobilier sélectionné'));
-      await tester.pumpAndSettle();
+      await waitForText(tester, 'Dernier ajout : 11 placé(s), 0 non placé(s).');
       expect(tables(project).length, 11);
       expect(
         rows(project, 'items').where((i) => i['kind'] == 'bench'),
@@ -82,8 +89,8 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'Initial plan');
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
-      expect(find.text('1. Importer les réservations (CSV)'), findsOneWidget);
-      await tester.tap(find.text('1. Importer les réservations (CSV)'));
+      expect(find.text('Importer les réservations (CSV)'), findsOneWidget);
+      await tester.tap(find.text('Importer les réservations (CSV)'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find
@@ -132,12 +139,9 @@ void main() {
       expect(project['items'], before['items']);
       expect(project['types'], before['types']);
       await tester.ensureVisible(
-        find.widgetWithText(
-          FilledButton,
-          '2. Attribuer les groupes aux tables',
-        ),
+        find.widgetWithText(FilledButton, 'Attribuer automatiquement'),
       );
-      await tester.tap(find.text('2. Attribuer les groupes aux tables'));
+      await tester.tap(find.text('Attribuer automatiquement'));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('19 / 19 personnes attribuées.'),
@@ -145,7 +149,7 @@ void main() {
       );
       await tester.tap(find.text('Voir les attributions'));
       await tester.pumpAndSettle();
-      expect(find.text('Attributions par table'), findsOneWidget);
+      expect(find.text('Attribution des places et des stands'), findsOneWidget);
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
@@ -236,7 +240,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Jordan fictif'), findsNothing);
     await tester.scrollUntilVisible(
-      find.text('2. Attribuer les groupes aux tables'),
+      find.text('Attribuer automatiquement'),
       -150,
       scrollable: find
           .descendant(
@@ -247,20 +251,17 @@ void main() {
     );
     await Scrollable.ensureVisible(
       tester.element(
-        find.widgetWithText(
-          FilledButton,
-          '2. Attribuer les groupes aux tables',
-        ),
+        find.widgetWithText(FilledButton, 'Attribuer automatiquement'),
       ),
       alignment: .5,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('2. Attribuer les groupes aux tables'));
+    await tester.tap(find.text('Attribuer automatiquement'));
     await tester.pumpAndSettle();
     expect(find.textContaining('19 / 19 personnes attribuées.'), findsWidgets);
     await tester.tap(find.text('Voir les attributions'));
     await tester.pumpAndSettle();
-    expect(find.text('Attributions par table'), findsOneWidget);
+    expect(find.text('Attribution des places et des stands'), findsOneWidget);
     await tester.tap(find.text('Réservations').first);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(

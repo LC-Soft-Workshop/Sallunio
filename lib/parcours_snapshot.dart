@@ -100,9 +100,8 @@ class _SnapshotPainter extends CustomPainter {
           zone = item['kind'] == 'zone';
       final fill = chosen
           ? colors.primaryContainer
-          : zone
-          ? Color(zoneColors[item['zoneColor']] ?? zoneColors['Bleu']!)
-                .withValues(alpha: .3)
+          : hasPlanStyle(item)
+          ? Color(planStyleColor(item)).withValues(alpha: .3)
           : item['kind'] == 'table'
           ? colors.surfaceContainerHighest
           : colors.secondaryContainer;

@@ -1,10 +1,31 @@
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 from publication_files import audit
-from package_release import RUNTIME_FILES, PUBLIC_FILES, audit_runtime, package
+from package_release import RUNTIME_FILES, PUBLIC_FILES, audit_runtime, audit_material_icons, package
 
 class PrivacyTests(unittest.TestCase):
+    def test_activity_icons_cannot_be_omitted_from_a_local_build(self):
+        workspace_tmp = Path(__file__).resolve().parents[1] / 'tmp'
+        workspace_tmp.mkdir(exist_ok=True)
+        toolbar = [0xf04ba, 0xf4a1, 0xef56, 0xf36e]
+        activities = [0xef32, 0xef38, 0xf25c, 0xe532, 0xf3ef, 0xf437, 0xe683]
+        def fixture(codes):
+            groups = b''.join(struct.pack('>III', c, c, i+1) for i,c in enumerate(sorted(codes)))
+            subtable = struct.pack('>HHIII',12,0,16+len(groups),0,len(codes)) + groups
+            cmap = struct.pack('>HHHHI',0,1,3,10,12) + subtable
+            return struct.pack('>IHHHH',0x00010000,1,16,0,0) + b'cmap' + struct.pack('>III',0,28,len(cmap)) + cmap
+        with tempfile.TemporaryDirectory(dir=workspace_tmp) as directory:
+            source = Path(directory)
+            font = source/'data/flutter_assets/fonts/MaterialIcons-Regular.otf'
+            font.parent.mkdir(parents=True)
+            font.write_bytes(fixture(toolbar+[0xe532]))
+            with self.assertRaisesRegex(ValueError, 'Loto'):
+                audit_material_icons(source)
+            font.write_bytes(fixture(toolbar+activities))
+            audit_material_icons(source)
+
     def test_local_build_reuses_one_folder_and_refuses_to_overwrite_user_data(self):
         workspace_tmp = Path(__file__).resolve().parents[1] / 'tmp'
         workspace_tmp.mkdir(exist_ok=True)

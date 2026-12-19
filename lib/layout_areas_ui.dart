@@ -1,5 +1,15 @@
 part of 'main.dart';
 
+List<Json> movableLayoutItems(Json project, String scope) =>
+    tables(project)
+        .where(
+          (t) =>
+              t['fixed'] != true &&
+              (t['kind'] == 'other' || furnitureUse(t) != 'Service') &&
+              layoutInScope(project, scope, t),
+        )
+        .toList();
+
 extension _LayoutAreaEditors on _HomeState {
   String supportChoiceLabel(String value) => switch (value) {
     'Mur gauche' => 'Gauche',
@@ -21,12 +31,11 @@ extension _LayoutAreaEditors on _HomeState {
     final area = areas.where((i) => i['id'] == areaId).firstOrNull;
     final inventory = {for (final t in rows(p!, 'types')) t['id']: t['name']};
     final grouped = <String, List<Json>>{};
-    for (final item in tables(p!)) {
+    final movable = movableLayoutItems(p!, areaId);
+    for (final item in movable) {
       (grouped[layoutModelKey(item)] ??= []).add(item);
     }
-    final relevant = tables(p!)
-        .where((t) => layoutInScope(p!, areaId, t))
-        .length;
+    final relevant = movable.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -61,14 +70,9 @@ extension _LayoutAreaEditors on _HomeState {
             changed(
               id!,
               saved?.cast<String>().toSet() ??
-                  grouped.entries
-                      .where(
-                        (e) => e.value.any(
-                          (t) =>
-                              t['kind'] != 'other' && layoutInScope(p!, id, t),
-                        ),
-                      )
-                      .map((e) => e.key)
+                movableLayoutItems(p!, id)
+                      .where((t) => t['kind'] != 'other')
+                      .map(layoutModelKey)
                       .toSet(),
             );
           },
@@ -86,7 +90,7 @@ extension _LayoutAreaEditors on _HomeState {
           initiallyExpanded: expanded,
           title: const Text('Zone et mobilier à disposer'),
           subtitle: Text(
-            '2. Choisir le mobilier · ${tables(p!).where((t) => selectedModels.contains(layoutModelKey(t)) && layoutInScope(p!, areaId, t) && t['fixed'] != true).length} élément(s) sélectionné(s)',
+            '2. Choisir le mobilier · ${movable.where((t) => selectedModels.contains(layoutModelKey(t))).length} élément(s) sélectionné(s)',
           ),
           children: [
             for (final entry in grouped.entries)
@@ -110,13 +114,26 @@ extension _LayoutAreaEditors on _HomeState {
                   changed(areaId, next);
                 },
               ),
-            TextButton(
-              onPressed: () => changed(areaId, grouped.keys.toSet()),
-              child: const Text('Tout sélectionner'),
-            ),
+            if (grouped.isNotEmpty)
+              TextButton(
+                onPressed: () => changed(areaId, grouped.keys.toSet()),
+                child: const Text('Tout sélectionner'),
+              ),
             const Text(
-              'Les bords de la zone servent de limites au calcul. L’appui est autorisé uniquement sur les côtés choisis. Pour un parcours sans accès placé dans la zone, le calcul utilise un accès interne à gauche et un à droite. Les pièces fixées et les tables de service sont conservées. Autre mobilier reste facultatif et est placé sans sièges ni métrage.',
+              'Les éléments fixés et les tables de service restent en place.',
             ),
+            if (movable.any((t) => t['kind'] == 'other'))
+              const Text(
+                'Autre mobilier reste facultatif et ne crée aucune place.',
+              ),
+            if (area != null &&
+                parcoursAvailable(p!) &&
+                movable.any(
+                  (t) => t['kind'] == 'table' && t['usage'] != 'Places assises',
+                ))
+              const Text(
+                'Sans accès dans la zone, le parcours utilise une entrée à gauche et une sortie à droite.',
+              ),
           ],
         ),
       ],

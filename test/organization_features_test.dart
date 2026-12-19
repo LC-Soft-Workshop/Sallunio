@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
@@ -214,7 +216,7 @@ void main() {
         find.textContaining('Curseur : X 1.90 m • Y 1.50 m'),
         findsOneWidget,
       );
-      await tester.drag(table, const Offset(60, 30));
+      await dragPlanItem(tester, table, const Offset(60, 30));
       await tester.pumpAndSettle();
       final moved = tables(store.project).first;
       expect(number(moved['x']), greaterThan(1.0));
@@ -243,6 +245,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Modifier').first);
     await tester.pumpAndSettle();
+    final details = find.text('Détails facultatifs');
+    await tester.ensureVisible(details);
+    await tester.pumpAndSettle();
+    await tester.tap(details);
+    await tester.pumpAndSettle();
     final note = find.byWidgetPredicate(
       (w) =>
           w is TextField &&
@@ -255,9 +262,9 @@ void main() {
     expect(rows(store.project, 'groups').first['note'], 'Arrivée tardive');
     await tester.tap(find.text('Plan de salle').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey('plan-item-$id')));
+    await tapPlanItem(tester, find.byKey(ValueKey('plan-item-$id')));
     await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(find.byKey(ValueKey('plan-item-$id')));
+    await tapPlanItem(tester, find.byKey(ValueKey('plan-item-$id')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(note);
     await tester.enterText(note, 'Table des bénévoles');

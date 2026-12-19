@@ -1,3 +1,6 @@
+import 'plan_gestures.dart';
+import 'guided_helpers.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tableo/domain.dart';
@@ -20,7 +23,7 @@ Json object(String kind) => {
 };
 
 void main() {
-  for (final kind in ['entry', 'exit', 'door']) {
+  for (final kind in ['entry', 'exit', 'door', 'obstacle']) {
     testWidgets(
       '$kind resizes from the outside of its handle, undo and lock work',
       (tester) async {
@@ -30,7 +33,10 @@ void main() {
         store.saved['groups'] = [];
         await tester.pumpWidget(Tableo(store: store));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(ValueKey('plan-item-${item['id']}')));
+        await tapPlanItem(
+          tester,
+          find.byKey(ValueKey('plan-item-${item['id']}')),
+        );
         await tester.pump(const Duration(milliseconds: 350));
         await tester.pumpAndSettle();
         final handle = find.byKey(
@@ -50,11 +56,7 @@ void main() {
         await tester.tap(find.byTooltip('Annuler'));
         await tester.pumpAndSettle();
         expect(rows(store.saved, 'items').single, item);
-        final fixed = find.byKey(const ValueKey('plan-tool-fixed'));
-        await tester.ensureVisible(fixed);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('plan-tool-fixed')));
-        await tester.pumpAndSettle();
+        await openPlanTool(tester, 'fixed');
         expect(
           find.byKey(ValueKey('resize-${item['id']}-bottom-right')),
           findsNothing,
@@ -79,7 +81,10 @@ void main() {
         expect(issues(before).any((e) => e.contains('chevauchement')), true);
         await tester.pumpWidget(Tableo(store: store));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(ValueKey('plan-item-${table['id']}')));
+        await tapPlanItem(
+          tester,
+          find.byKey(ValueKey('plan-item-${table['id']}')),
+        );
         await tester.pump(const Duration(milliseconds: 350));
         await tester.pumpAndSettle();
         final painters = tester
@@ -131,31 +136,21 @@ void main() {
       expect(p, before);
     },
   );
-  test(
-    'Resize eligibility excludes tables, obstacles and all locked objects',
-    () {
-      final p = demoProject();
-      for (final kind in [
-        'zone',
-        'entry',
-        'exit',
-        'door',
-        'table',
-        'obstacle',
-      ]) {
-        final item = object(kind), before = clone(object(kind));
-        resizeZone(p, item, before, .5, .4, 'top-left');
-        if (['table', 'obstacle'].contains(kind)) {
-          expect(item, before);
-        } else {
-          expect(number(item['x']) + number(item['w']), 7);
-          expect(number(item['y']) + number(item['h']), 5);
-        }
-        item['fixed'] = true;
-        final locked = clone(item);
-        resizeZone(p, item, locked, 2, 2, 'bottom-right');
-        expect(item, locked);
+  test('Resize eligibility excludes tables and all locked objects', () {
+    final p = demoProject();
+    for (final kind in ['zone', 'entry', 'exit', 'door', 'table', 'obstacle']) {
+      final item = object(kind), before = clone(object(kind));
+      resizeZone(p, item, before, .5, .4, 'top-left');
+      if (kind == 'table') {
+        expect(item, before);
+      } else {
+        expect(number(item['x']) + number(item['w']), 7);
+        expect(number(item['y']) + number(item['h']), 5);
       }
-    },
-  );
+      item['fixed'] = true;
+      final locked = clone(item);
+      resizeZone(p, item, locked, 2, 2, 'bottom-right');
+      expect(item, locked);
+    }
+  });
 }

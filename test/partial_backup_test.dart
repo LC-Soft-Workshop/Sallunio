@@ -153,7 +153,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Fichiers ▾'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Importer projet'));
+      await tester.tap(find.text('Importer une sauvegarde'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find

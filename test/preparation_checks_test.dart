@@ -116,7 +116,7 @@ void main() {
       expect(find.text('Camy : 0/2 places attribuées.'), findsOneWidget);
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Tables').first);
+      await tester.tap(find.text('Placement').first);
       await tester.pumpAndSettle();
       await tester.enterText(
         find

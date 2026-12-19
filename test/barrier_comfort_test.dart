@@ -56,9 +56,27 @@ void main() {
     );
   }
 
-  test('Only permitted junction sides can touch, never physically overlap', () {
+  test('Bar and WC reserve the aisle even at joinable ends', () {
+    final t = table('T32', 10, 10, w: 1.2, capacity: 4),
+        p = fixture(t, 'Petits côtés');
+    final bar = barrier('zone', 11.2, 10, 3, 1)..['label'] = 'Bar';
+    expect(fits(p, t, [bar]), isFalse);
+    bar['x'] = 12.0;
+    expect(fits(p, t, [bar]), isTrue);
+    bar['x'] = 11.99;
+    expect(fits(p, t, [bar]), isFalse);
+    bar['x'] = 11.2;
+    bar['stage'] = 'Oui';
+    expect(fits(p, t, [bar]), isTrue);
+    bar.remove('stage');
+    p['arrangementAisle'] = bar['id'];
+    expect(fits(p, t, [bar]), isTrue);
+  });
+
+  test('Only permitted junction sides can touch an aisle, never physically overlap', () {
     final t = table('T1', 10, 10), p = fixture(t, 'Aucun');
     final end = barrier('zone', 11.8, 10, 1, .8);
+    p['arrangementAisle'] = end['id'];
     expect(fits(p, t, [end]), false);
     p['joining'] = 'Petits côtés';
     expect(fits(p, t, [end]), true);

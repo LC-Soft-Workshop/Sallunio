@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +11,7 @@ import 'joining_test.dart' show table;
 import 'plan_toolbar_test.dart' show clickTool;
 
 Future<void> click(WidgetTester t, Finder f) async {
-  await t.tap(f);
+  await tapPlanItem(t, f);
   await t.pump(const Duration(milliseconds: 400));
   await t.pumpAndSettle();
 }

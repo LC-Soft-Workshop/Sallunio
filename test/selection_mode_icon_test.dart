@@ -149,7 +149,13 @@ void main() {
       await t.tap(find.text('Enregistrer').last);
       await t.pumpAndSettle();
       expect(store.panShortcut, 'Ctrl');
-      expect(find.textContaining('Ctrl + glisser'), findsOneWidget);
+      expect(find.textContaining('Ctrl + glisser'), findsNothing);
+      expect(
+        find.byTooltip(
+          'Déplacer la vue — mode main, clic central ou Ctrl + glisser',
+        ),
+        findsOneWidget,
+      );
       await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await t.pump();
       final ctrlDrag = await t.startGesture(t.getCenter(canvas));

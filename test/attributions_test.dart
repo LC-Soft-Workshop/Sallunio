@@ -37,7 +37,7 @@ void main() {
     final project = demoProject();
     allocate(project);
     final snapshot = tableAssignments(project);
-    expect(snapshot.map((t) => t['occupied']), [6, 6, 4, 3, 0, 0]);
+    expect(snapshot.map((t) => t['occupied']), [6, 6, 3, 4, 0, 0]);
     expect(
       snapshot.fold<int>(0, (s, t) => s + (t['occupied'] as int)),
       allocationSummary(project)['assigned'],
@@ -91,7 +91,7 @@ void main() {
       expect(find.text('T1\n0/6'), findsOneWidget);
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('2. Attribuer les groupes aux tables'));
+      await tester.tap(find.text('Attribuer automatiquement'));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('19 / 19 personnes attribuées.'),
@@ -110,21 +110,23 @@ void main() {
       await tester.pumpAndSettle();
       for (final t in tables(store.saved)) {
         expect(
-          find.text('${t['label']}\n${occupancy(store.saved, t['id'])}/6'),
+          find.text(
+            '${t['label']}\n${occupancy(store.saved, t['id'])}/${effectiveCapacity(store.saved, t)}',
+          ),
           findsOneWidget,
           reason: 'Live counter for ${t['label']}',
         );
       }
       expect(find.text('T1\n6/6'), findsOneWidget);
       expect(find.text('T2\n6/6'), findsOneWidget);
-      expect(find.text('T3\n4/6'), findsOneWidget);
-      expect(find.text('T4\n3/6'), findsOneWidget);
+      expect(find.text('T3\n3/6'), findsOneWidget);
+      expect(find.text('T4\n4/5'), findsOneWidget);
       await screenshot('plan-compteurs-apres-placement');
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(Tableo(store: store));
       await tester.pumpAndSettle();
       expect(find.text('T1\n6/6'), findsOneWidget);
-      expect(find.text('T3\n4/6'), findsOneWidget);
+      expect(find.text('T4\n4/5'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -136,11 +138,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Réservations').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('2. Attribuer les groupes aux tables'));
+    await tester.tap(find.text('Attribuer automatiquement'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Voir les attributions'));
     await tester.pumpAndSettle();
-    expect(find.text('Attributions par table'), findsOneWidget);
+    expect(find.text('Attribution des places et des stands'), findsOneWidget);
     expect(find.text('T1 • 6 / 6 places'), findsOneWidget);
     expect(find.text('Camille (fictif) • 6 personnes'), findsWidgets);
   });
@@ -161,8 +163,8 @@ void main() {
       expect(tables(restored).map((t) => occupancy(restored, t['id'])), [
         6,
         6,
-        4,
         3,
+        4,
         0,
         0,
       ]);

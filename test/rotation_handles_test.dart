@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'dart:math';
 import 'dart:ui' show PointerDeviceKind;
 
@@ -16,7 +18,7 @@ import 'mixed_furniture_test.dart' show exhibitor;
 import 'plan_toolbar_test.dart' show clickTool;
 
 Future<void> slowClick(WidgetTester t, Finder target) async {
-  await t.tap(target);
+  await tapPlanItem(t, target);
   await t.pump(const Duration(milliseconds: 400));
   await t.pumpAndSettle();
 }
@@ -203,9 +205,9 @@ void main() {
       await t.tap(find.byIcon(Icons.undo).first);
       await t.pumpAndSettle();
       expect(number(rows(store.saved, 'items').single['angle']), 0);
-      await t.tap(item);
+      await tapPlanItem(t, item);
       await t.pump(const Duration(milliseconds: 60));
-      await t.tap(item);
+      await tapPlanItem(t, item);
       await t.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
       await t.tap(find.text('Annuler').last);

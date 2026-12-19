@@ -22,6 +22,10 @@ void main() {
         expect(fits(p, a, [a, b]), false, reason: kind);
         expect(issues(p).any((v) => v.contains('confort occupé')), true);
         p['joining'] = 'Grands côtés';
+        if (kind == 'zone') {
+          expect(fits(p, a, [a, b]), false, reason: 'Reserved zone');
+          b['parcoursPassage'] = 'Oui';
+        }
         expect(fits(p, a, [a, b]), true, reason: kind);
         b['y'] = 2.79;
         expect(fits(p, a, [a, b]), false, reason: kind);

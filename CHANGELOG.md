@@ -3,6 +3,177 @@
 Historique en français, établi à partir des validations conservées du projet.
 Les anciennes versions ne constituent pas des livraisons GitHub rétroactives.
 
+## 1.4.0
+
+Publication du 19 décembre 2026.
+
+Découvrez la création guidée, les salles réutilisables, les variantes de plans et la visite en 3D. Consultez le [guide des nouveautés](https://github.com/LC-Soft-Workshop/Sallunio/wiki/Nouveautes-1.4.0).
+
+- « Mes salles » indique le nombre théorique de places assises du stock de la salle, avant disposition.
+
+- « Mes salles » et le choix de salle affichent le stock disponible par catégorie et par modèle. La disposition du mobilier reste visible dans « Événements ».
+
+- Création depuis la salle d’un autre événement : les zones, portes, entrées, sorties et obstacles de l’aperçu sont désormais copiés même sans reprendre le stock de mobilier.
+
+- À la création ou par double-clic, choisissez un écriteau de porte avec pictogramme et texte modifiable. Le choix reste associé à la salle et apparaît sur les plans 2D et 3D.
+
+- En vue 3D, la poignée est du côté opposé aux charnières selon le sens d’ouverture indiqué sur le plan 2D. Les portes sans sens précisé gardent leur apparence habituelle.
+
+- Tests renforcés sur les gestes du plan, le clic droit avec zoom et déplacement, les lots, l’annulation, les zones superposées et la mémorisation des assises. Un clic de test qui manque sa cible fait désormais échouer le test.
+- Vérification des exports PDF renforcée pour les positions, les capacités, les sections imprimées, les besoins de mobilité et la confidentialité des notes.
+
+- Sur le plan, **Clic droit → Ajouter du mobilier** place le premier meuble au point cliqué si les dégagements le permettent. Sinon, le plan montre la position de repli ou explique pourquoi le mobilier reste en stock.
+
+- Barre d’outils du plan dépliable avec les noms des commandes. Les outils complémentaires restent regroupés dans le menu à trois points.
+- Fiches de mobilier illustrées avec stock total, plafond autorisé, quantité sur le plan et reste disponible.
+- Réservations regroupées par rubrique. Les préférences de placement se préparent dès la création du groupe et sont validées avec lui. La liste indique l’état des attributions, les besoins de mobilité et les accompagnants.
+- Création simplifiée en trois étapes pour les événements courants avant la définition de la salle. Le récapitulatif illustré indique les usages, les objectifs et le mobilier retenu. Le guide adapte ses conseils à l’événement.
+- Un ancien parcours sans table de stand compatible demande confirmation avant un essai en disposition standard.
+
+- Accès aux variantes et à la vue 3D depuis la barre mobile du plan en plein écran. Le retour en 2D conserve le mode d’affichage précédent.
+
+- Affichage facultatif de l’espace des assises sur le plan 2D, mémorisé par événement.
+
+- Choix du périmètre dès l’ouverture d’Aménager la salle, cartes illustrées pour les dispositions et réglages avancés repliables.
+- Sur le plan, sélectionner un meuble en conflit met en évidence les éléments concernés. Le panneau affiche les écarts mesurables et propose une correction lorsque le calcul le permet.
+- Création de zones avec quatre modèles modifiables pour les espaces réservés, les zones aménageables, les allées et les scènes.
+
+- Création d’événement et préparation du plan avec des fenêtres stables et un contenu défilant. Le bouton Suivant reste en place pendant la création.
+- Disposition adaptée au mobilier déplaçable dans la salle ou la zone choisie et aux modèles cochés.
+- Réglages de confort regroupés en rubriques repliables avec profils Compact, Standard et Spacieux, résumé des distances, schéma et rappel des accès.
+- Aide et vocabulaire harmonisés pour la sélection, les réservations et les attributions.
+
+- Sur le plan 2D, le battant et un quart de cercle indiquent le sens d’ouverture des portes. Le menu Affichage permet aussi de visualiser les dégagements réservés, avec une couleur distincte pour les accès PMR.
+
+- À la création ou par double-clic sur une porte, choisissez son sens d’ouverture et cochez **Accès PMR** pour réserver un passage plus large. Les portes ouvrant vers la salle réservent aussi le débattement du battant.
+- Le calcul des rangées décalées en dégagement partagé évite des conflits en diagonale et teste les positions précises permettant une rangée partielle.
+
+- Les tables laissent la largeur d’allée prévue autour des zones comme le bar et les sanitaires, y compris aux extrémités accolables. La scène et les allées conservent leurs règles propres.
+- En disposition standard dans une zone aménageable, les rangées en appui sont décalées lorsque cela permet de récupérer des places sans créer de conflit.
+
+- En disposition standard, le placement depuis un coin essaie le recul exact avant la grille de 20 cm. Une option permet de conserver uniquement la chaise et son dégagement côté mur, sans réduire le passage des places PMR.
+
+- Dans Confort et les propriétés de la scène, quatre choix permettent de régler rapidement le passage devant les tables. La saisie libre reste disponible et la valeur initiale reste à zéro.
+
+- Le menu Confort regroupe les réglages par usage et masque les catégories inutiles. Le passage devant les tables se règle aussi dans la rubrique Scène, synchronisée avec les propriétés de la zone.
+
+- La hauteur des obstacles est réglable. Sur une zone aménageable, leur base suit le niveau du dessus, comme le mobilier.
+- Les propriétés de la scène permettent de réserver un passage devant les tables, en simulation et lors de la disposition automatique.
+
+- En vue 3D, les zones ont une hauteur de départ et une épaisseur réglables, toutes deux à zéro par défaut. Le mobilier suit automatiquement le niveau des zones aménageables. Les obstacles peuvent aussi être surélevés.
+
+- Dans « Événements », chaque fiche affiche le type d’événement, la salle et une miniature agrandissable de son plan actuel. La confirmation de suppression rappelle le plan concerné.
+
+- Dans « Mes salles », chaque salle dispose d’un inventaire modifiable indépendamment des événements. Le bouton « Gérer le mobilier » permet d’ajouter, de modifier et de retirer des modèles.
+- À la création d’un événement, la reprise du mobilier est cochée par défaut. Les quantités autorisées sont réglables modèle par modèle.
+- « Actualiser depuis la salle » présente les changements de stock avant application. Le mobilier déjà placé et les réservations sont conservés. Une baisse incompatible est signalée et le modèle concerné garde son ancien stock.
+- Depuis l’événement, on peut créer une fiche ou choisir les rubriques d’une salle à mettre à jour après vérification du récapitulatif.
+
+- Dans « Mes salles » et lors du choix de la salle d’un événement, la miniature agrandissable montre le contour et les aménagements connus. La fiche distingue la surface, le mobilier visible, le stock de la salle et les quantités autorisées.
+- L’enregistrement d’une salle permet de conserver localement les silhouettes du mobilier à titre indicatif. Elles ne sont ni transférées au nouveau plan ni incluses dans les exports.
+
+- Dans la barre du plan et ses sous-menus, le survol et la sélection reprennent les teintes douces des boutons du thème actif. Les commandes indisponibles restent grisées.
+
+- Les boutons « Variantes » et « Vue 3D » restent alignés à droite. Le nom de la variante active apparaît en texte simple près du bouton « Variantes » et dans la barre du plein écran. La mention « modifiée » signale les écarts avec le plan enregistré.
+
+- L’historique local précise le motif et la date des copies de secours. Une modification importante crée une copie avant la disposition, l’attribution générale, l’import dans un événement, la suppression ou le changement de variante.
+- « Variantes du plan » conserve plusieurs aménagements sur ce PC pour un même événement. Les réservations restent communes. Un aperçu permet de vérifier les contrôles avant d’appliquer un plan.
+- Le plein écran du plan masque les panneaux et propose une barre flottante déplaçable. F11 permet de basculer entre les deux vues et Échap de revenir à la vue normale.
+- En vue 3D, la détection du double-clic utilise le moment des clics pour rester fiable pendant un rendu lent.
+
+- Dans « Me guider », le bouton permet de masquer ou de réafficher les suggestions sans fermer le guide. Son libellé suit l’état du bandeau.
+
+- « Aménager la salle » regroupe le calcul pour un objectif, la recherche de capacité et la réorganisation du mobilier déjà présent.
+- Comparaison facultative de deux ou trois essais distincts lorsqu’ils sont disponibles, avec miniatures, indicateurs, vues 2D et 3D et validation finale.
+- Les commandes de confort, de parcours, d’attribution et d’export tiennent compte de l’événement et des usages du mobilier.
+- Le guide facultatif affiche la progression jusqu’à l’export PDF. La barre d’outils regroupe les commandes par fonction et le menu « Autres outils » donne accès aux réglages complémentaires.
+
+- L’attribution privilégie les tables accolées d’une même rangée pour les groupes à répartir. Elle rapproche les accompagnants des personnes qu’ils aident et conserve les places imposées.
+- L’aperçu signale les conflits de placement et d’attribution avant validation. Les contrôles indiquent les écarts mesurés et les distances manquantes entre les bords qui se font face.
+- Dans « Contrôles », une correction peut être prévisualisée pour certains conflits de mobilier et de réservation. Les déplacements conservent les rangées accolées. L’application de la correction reste réversible.
+
+- Placement par rangées pour les tables rectangulaires et ajout de chaises par lot. Les calculs réutilisent les jonctions connues et ciblent les voisins proches lorsque les réglages le permettent.
+- Les ajouts importants, les dispositions et les simulations s’exécutent en arrière-plan avec une progression et un bouton Annuler. La simulation prépare le mobilier sans le disposer deux fois.
+- Huit scénarios de charge automatisés, des repas de 40 personnes aux salles de 500 personnes, avec vérification des dégagements, des réservations et des exports.
+
+- Mobilité — le calcul des tables et les aperçus tiennent compte des besoins déjà enregistrés. Deux fauteuils peuvent être proposés côte à côte sur le côté le plus dégagé d’une table rectangulaire. Les propositions de réattribution sont signalées avant validation.
+
+- Zones — la case « Utiliser cette zone comme scène » permet de nommer librement la scène. Elle est prioritaire pour le loto, les propositions de sièges et la vue 3D.
+
+- Loto — les simulations et la disposition standard orientent les tables perpendiculairement à la scène par défaut. L’orientation reste modifiable. Lorsque les petits côtés peuvent se toucher, le calcul cherche à regrouper les tables en rangées continues en conservant les dégagements pour les assises.
+
+- Le choix « Concert / spectacle / conférence » regroupe les trois usages avec les mêmes dispositions de sièges.
+
+- Création de mobilier — chaque choix donne des exemples d’événements et explique quand ajouter des sièges séparés ou régler les assises de la table.
+
+- La barre d’état indique la version installée.
+
+- Thème Sallunio sombre — fond et panneaux bleu ardoise, accents bleu doux et violet grisé.
+
+- Loto et repas — deux groupes peuvent se suivre sur des tables accolées pour laisser les places libres ensemble. Les réservations imposées restent prioritaires.
+- Plan — calcul et simulation réunis dans « Calculer le mobilier nécessaire ». Comparez deux combinaisons quand le stock le permet, testez un objectif temporaire et vérifiez la disposition avant de l’appliquer.
+- Mobilier — chaque catégorie indique son usage. Pour un loto ou un repas, les assises sont comprises dans les tables.
+- Apparence — choix entre les palettes Classique et Sallunio, en mode clair ou sombre.
+
+- Au loto et aux repas, les places libres sont attribuées par paires face à face. Les places imposées, bloquées et adaptées restent prioritaires. Le placement des exposants reste inchangé.
+
+- La disposition standard affiche le dégagement partagé et l’écart minimal entre une chaise et un fauteuil. L’alignement sur une allée essaie la distance exacte entre colonnes, sans arrondi systématique au décimètre supérieur.
+
+- Dans Confort, l’option « Dégagement partagé entre tables » permet de prévoir une seule réserve de manœuvre pour deux assises dos à dos, sans ajouter une allée de circulation. Les trois écarts sont prévisualisés avant enregistrement.
+
+- Les besoins de mobilité attribués à une table réservent de la largeur et de la profondeur, même sans emplacement adapté créé manuellement. Les emplacements déjà prévus sont comptés une seule fois.
+- La disposition et les contrôles tiennent compte de la profondeur des deux assises face à face et du passage PMR entre elles, uniquement du côté concerné.
+
+- Le placement PMR reconnaît l’allée choisie pour aligner les tables si aucune zone n’est explicitement marquée comme allée principale. Les plans plus anciens avec une seule zone nommée « Allée … » sont aussi pris en charge.
+
+- L’aimant aligne aussi les zones, les obstacles et les annotations pendant les déplacements et les redimensionnements. Alt suspend l’accroche. Le texte se redimensionne proportionnellement.
+- Avec la préférence pour les allées principales, les hexagones violets du plan et du PDF repèrent les places réellement attribuées aux personnes à mobilité réduite. Les places imposées et adaptées restent prioritaires.
+
+- Les réservations distinguent le nombre de personnes en fauteuil roulant, les autres besoins de mobilité et les accompagnants. Ces personnes font partie de l’effectif. Une ancienne indication de mobilité sans détail individuel compte pour une personne.
+
+- Les obstacles reprennent la couleur et le remplissage choisis à la création sur le plan et dans le PDF. Un double-clic permet de les modifier.
+- La vue 3D respecte désormais la couleur et le remplissage des zones, des scènes et des obstacles. Les hachures suivent la rotation des objets et les éléments invisibles restent masqués.
+
+- En disposition standard, une zone peut servir de référence pour aligner les colonnes de tables des deux côtés d’une allée horizontale ou verticale. Le choix reste facultatif et respecte les règles d’accolement et de confort.
+
+- En 3D, les portes sont projetées sur le mur le plus proche. La commande « Assises des tables » masque les chaises et bancs associés aux tables sans masquer les sièges indépendants.
+
+- Le nom et les dimensions de la salle partagent la ligne des actions du plan. Les raccourcis de déplacement sont indiqués dans l’infobulle de la main.
+
+- Nouvelle « Vue 3D » en lecture seule depuis le plan. Rotation, déplacement, zoom, fiches de mobilier et vues prédéfinies. Le menu « Affichage » permet de choisir indépendamment les couleurs naturelles, l’occupation, les numéros, les noms, les assises, les besoins particuliers, les conflits et le parcours. Les réglages des noms et des besoins particuliers s’appliquent aussi aux fiches.
+
+- Les compteurs sont regroupés dans un bandeau repliable. Le crayon près de l’objectif permet de le modifier. Le choix d’affichage est mémorisé sur le PC.
+
+- La version de Sallunio en cours d’utilisation est de nouveau visible en bas à droite, à côté de « Mises à jour ».
+
+- « Mes salles » conserve séparément les dimensions, le contour, les éléments permanents choisis et le stock de provenance « Salle ». Une salle peut être dupliquée, modifiée, exportée, importée ou copiée dans un événement. La bibliothèque accompagne les sauvegardes complètes. Ajout de la provenance « Loué ».
+- « Disposer le mobilier » propose « Objectifs et zones ». Chaque espace peut recevoir un objectif et une disposition distincts, avec un aperçu commun avant application. Le calcul partage le stock autorisé et conserve les assignations.
+- Le calcul des places compare les combinaisons de mobilier pour réduire les places excédentaires. La recherche de capacité affiche le meilleur résultat des essais effectués.
+- Le guide suit la progression de la préparation. Des schémas illustrent les dispositions et les options s’adaptent au mobilier.
+
+- Création guidée avec retour depuis la salle, reprise des dimensions et copie facultative du stock appartenant à la salle active d’un autre événement.
+- Mobilier simplifié selon l’usage, places à table distinguées des sièges indépendants, limites de stock et quantités restantes visibles.
+- Objectifs séparés pour les places à table et devant la scène, sans compter deux fois les participants. Choix des quantités proposées ou du stock compatible autorisé.
+- Aperçu avant application des dispositions, accès aux objets en conflit, compteurs compacts et légende repliable.
+- Guide de progression, actions de réservation regroupées et libellés de sauvegarde harmonisés.
+
+- L’assistant de création autorise par défaut l’accolement des tables par les petits côtés. Les événements existants conservent leur réglage.
+
+- « Personnalisé » est proposé après les types courants et précise la possibilité de combiner repas, spectacle et stands.
+
+- Choix du type d’événement : icône placée entre le bouton radio et son libellé, sans aspect de bouton de réglage.
+
+- Création guidée par petites étapes : un seul type d’événement, choisi par bouton radio avec icône et explication ; nom automatique si laissé vide, sans remplacer un nom personnalisé.
+- Mode Personnalisé : questionnaire des besoins (tables, sièges de spectacle, stands), avec accès conservé à toutes les fonctions et suggestion facultative de zones aménageables.
+- Objectif de personnes, stands ou mètres linéaires ; proposition du mobilier d’après le stock autorisé, quantités ajustables, aperçu du plan et bilan avant application. Le plan reste modifiable et la proposition annulable.
+- Calcul des propositions en arrière-plan ; aucun déplacement, ajout ou changement de réservation avant acceptation. Les positions fixées sont conservées et les manques sont signalés.
+- Suggestions de prochaine étape masquables sur le plan, préférence conservée sur le PC et réactivation depuis « Me guider » ; guide local et lien wiki conservés.
+- Barre d’outils allégée : commandes secondaires dans « Autres outils » ; outils essentiels et accès aux réglages de salle restent visibles.
+- Réglages moins courants de salle, de mobilier et notes de réservation regroupés dans des sections repliées ; validation et conservation des valeurs masquées.
+- Formulaires de réservation adaptés aux usages présents ; anciens événements mixtes présentés comme Personnalisé sans effacement de leurs données.
+- Icônes de toutes les activités conservées dans les compilations locales et vérifiées avant préparation des livraisons.
+- Aucun changement de numéro de version, aucune publication de ces modifications.
+
 ## 1.3.1
 
 Publication du 5 décembre 2026.

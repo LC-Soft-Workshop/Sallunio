@@ -274,7 +274,7 @@ void main() {
     final store = DelayedStore();
     await t.pumpWidget(Tableo(store: store));
     await t.pumpAndSettle();
-    await t.tap(find.text('Modifier l’objectif'));
+    await t.tap(find.byTooltip('Modifier l’objectif'));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), '28');
     await t.tap(find.text('Enregistrer').last);
@@ -316,12 +316,16 @@ void main() {
     );
     expect(
       find.byKey(const ValueKey('workspace-Personnes réservées')),
-      findsNothing,
+      findsOneWidget,
     );
     final before = t.getSize(find.byType(InteractiveViewer));
     await t.tap(find.byKey(const ValueKey('plan-focus')));
     await t.pumpAndSettle();
     final after = t.getSize(find.byType(InteractiveViewer));
+    expect(
+      find.byKey(const ValueKey('workspace-Personnes réservées')),
+      findsNothing,
+    );
     expect(after.width, greaterThan(before.width));
     expect(after.height, greaterThan(before.height));
     expect(find.byKey(const ValueKey('plan-arrange-button')), findsOneWidget);
@@ -335,7 +339,7 @@ void main() {
     final store = FailingStore();
     await t.pumpWidget(Tableo(store: store));
     await t.pumpAndSettle();
-    await t.tap(find.text('Modifier l’objectif'));
+    await t.tap(find.byTooltip('Modifier l’objectif'));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), '27');
     await t.tap(find.text('Enregistrer').last);

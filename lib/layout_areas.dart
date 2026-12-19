@@ -59,8 +59,25 @@ String layoutFingerprint(Json p, Json area) => jsonEncode([
 ]);
 
 /// Calculate in an isolated copy, and apply only the selected furniture.
-/// Neither inventory, assignments nor non-selected objects are replaced.
+/// Preserve inventory and non-selected objects. Reconcile mobile reservations
+/// only after the final room coordinates are known.
 int arrangeSelection(Json p, {int Function(Json)? run}) {
+  final failed = _arrangeSelection(p, run: run);
+  if (p['arrangementMode'] != 'Parcours' && eventHasPmr(p)) {
+    final scope = p['layoutSelection']?['area'] ?? '';
+    final models = p['layoutSelection']?['models'] as List?;
+    reconcileMobility(p, {
+      for (final t in tables(p))
+        if (furnitureUse(t) == furnitureUses.first &&
+            layoutInScope(p, scope, t) &&
+            (models == null || models.contains(layoutModelKey(t))))
+          t['id'] as String,
+    });
+  }
+  return failed;
+}
+
+int _arrangeSelection(Json p, {int Function(Json)? run}) {
   final selection = p['layoutSelection'] as Map?;
   if (selection == null) {
     final failed = (run ?? arrange)(p);
@@ -163,6 +180,7 @@ int arrangeSelection(Json p, {int Function(Json)? run}) {
         'obliqueSettings',
         'parcoursSettings',
         'arrangementCorner',
+        'arrangementAisle',
         'wallSupport',
       ])
         key: p[key],
@@ -175,9 +193,13 @@ int arrangeSelection(Json p, {int Function(Json)? run}) {
   final width = area == null ? number(p['room']['width']) : number(area['w']);
   final height = area == null ? number(p['room']['height']) : number(area['h']);
   final q = clone(p);
+  // Resolve before cropping the room to the selected area.
+  q['_lotoVertical'] = lotoVertical(p);
   q.remove('layoutSelection');
   q.remove('layoutRoutes');
   if (area != null) {
+    _localDoorSpaces(p, q, ox, oy);
+    q['_localLayoutArea'] = true;
     q['room'] = {'name': area['label'], 'width': width, 'height': height};
   }
   if (selection['wallSupport'] is String) {
@@ -360,6 +382,7 @@ int arrangeSelection(Json p, {int Function(Json)? run}) {
         'obliqueSettings',
         'parcoursSettings',
         'arrangementCorner',
+        'arrangementAisle',
         'wallSupport',
       ])
         key: q[key],
@@ -402,6 +425,7 @@ int arrangeSelection(Json p, {int Function(Json)? run}) {
         'obliqueSettings',
         'parcoursSettings',
         'arrangementCorner',
+        'arrangementAisle',
         'wallSupport',
       ])
         key: q[key],
@@ -552,6 +576,55 @@ Json? layoutItem(Json p, dynamic id) {
   return cached.$3[id];
 }
 
+/// Move an entire joined row off a seated boundary when that restores seats
+/// without losing another table, its joins, or clearance elsewhere.
+void _recoverAreaSeats(Json p) {
+  final items = rows(p, 'items');
+  final inside = tables(p).where((t) => !unplacedTable(p, t)).toList();
+  var geo = PlanGeometry(p, items);
+  final groups = <String, List<Json>>{};
+  for (final t in inside) {
+    (groups[geo.root(t['id'])] ??= []).add(t);
+  }
+  for (final row in groups.values) {
+    if (row.any(
+      (t) =>
+          t['fixed'] == true ||
+          t['kind'] != 'table' ||
+          furnitureUse(t) != furnitureUses.first,
+    )) {
+      continue;
+    }
+    final edges = <String>{};
+    for (final t in row) {
+      edges.addAll(wallEdges(p, t).intersection(seatedEdges(t).keys.toSet()));
+    }
+    if (edges.isEmpty) continue;
+    final step = row.map((t) => seatEnvelope(comfortTable(p, t))).reduce(max);
+    for (final edge in edges) {
+      final axis = edge == 'left' || edge == 'right' ? 'x' : 'y';
+      final delta = edge == 'left' || edge == 'top' ? step : -step;
+      final before = [for (final t in row) t[axis]];
+      final oldCapacity = row.fold<int>(0, (n, t) => n + geo.capacity(t));
+      for (final t in row) {
+        t[axis] = number(t[axis]) + delta;
+      }
+      final next = PlanGeometry(p, items);
+      if (row.every((t) => fits(p, t, items, geometry: next)) &&
+          row.fold<int>(0, (n, t) => n + next.capacity(t)) > oldCapacity &&
+          !inside.any(
+            (t) => !row.contains(t) && next.sameAssembly(t, row.first),
+          )) {
+        geo = next;
+      } else {
+        for (var j = 0; j < row.length; j++) {
+          row[j][axis] = before[j];
+        }
+      }
+    }
+  }
+}
+
 Json layoutContext(Json p, Json item) {
   if (p['_layoutContext'] == true || item['layoutAreaId'] == null) return p;
   final area = layoutItem(p, item['layoutAreaId']);
@@ -586,11 +659,34 @@ Json? findPositionForLayout(
   Json p,
   Json item,
   List<Json> others,
-  String scope,
-) {
+  String scope, {
+  Point<double>? preferredCenter,
+}) {
+  Json? place(
+    Json project,
+    Json furniture,
+    List<Json> barriers,
+    double ox,
+    double oy,
+  ) {
+    final center = preferredCenter;
+    if (center != null) {
+      final candidate = <String, dynamic>{
+        ...furniture,
+        'x': center.x - ox - number(furniture['w']) / 2,
+        'y': center.y - oy - number(furniture['h']) / 2,
+      };
+      if (!tableOutsideRoom(project, candidate) &&
+          fits(project, candidate, barriers)) {
+        return candidate;
+      }
+    }
+    return findPosition(project, furniture, barriers);
+  }
+
   final areas = rows(p, 'items').where(isLayoutArea).toList();
   if (areas.isEmpty && (scope == '' || scope == layoutOutside)) {
-    return findPosition(p, item, others);
+    return place(p, item, others, 0, 0);
   }
   final area = areas.where((a) => a['id'] == scope).firstOrNull;
   if (scope != '' && scope != layoutOutside && area == null) return null;
@@ -600,11 +696,13 @@ Json? findPositionForLayout(
           !obliqueInsideRoom(p, area))) {
     return null;
   }
+
   final q = clone(p);
   q.remove('layoutSelection');
   final ox = area == null ? 0.0 : number(area['x']);
   final oy = area == null ? 0.0 : number(area['y']);
   if (area != null) {
+    _localDoorSpaces(p, q, ox, oy);
     q['room'] = {'width': area['w'], 'height': area['h']};
     q['wallSupport'] = 'Aucun';
   }
@@ -618,9 +716,24 @@ Json? findPositionForLayout(
           if (isLayoutArea(original)) 'zoneExclusion': 'Oui',
         },
   ];
-  final result = findPosition(q, clone(item), physicalPlanItems(q));
+  final result = place(q, clone(item), physicalPlanItems(q), ox, oy);
   if (result == null) return null;
   result['x'] = number(result['x']) + ox;
   result['y'] = number(result['y']) + oy;
   return result;
+}
+
+void _localDoorSpaces(Json source, Json local, double x, double y) {
+  final spaces = <String, Json>{};
+  for (final door in rows(source, 'items').where((v) => v['kind'] == 'door')) {
+    final space = doorAccessSpace(source, door);
+    if (space != null) {
+      spaces[door['id']] = {
+        ...space,
+        'x': number(space['x']) - x,
+        'y': number(space['y']) - y,
+      };
+    }
+  }
+  local['_doorSpaces'] = spaces;
 }

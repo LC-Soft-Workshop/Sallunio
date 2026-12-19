@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tableo/domain.dart';
@@ -50,7 +52,10 @@ void main() {
       item['fixed'] = false;
       await tester.pumpWidget(Tableo(store: store));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey('plan-item-${item['id']}')));
+      await tapPlanItem(
+        tester,
+        find.byKey(ValueKey('plan-item-${item['id']}')),
+      );
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('plan-tool-edit')));
@@ -121,7 +126,7 @@ void main() {
       );
       final button = find.descendant(
         of: card,
-        matching: find.text('Proximité'),
+        matching: find.byTooltip('Actions de Morgan (fictif)'),
       );
       await tester.scrollUntilVisible(
         button,
@@ -135,6 +140,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Proximité'));
       await tester.pumpAndSettle();
       final fields = find.descendant(
         of: find.byType(AlertDialog),

@@ -1,3 +1,6 @@
+import 'plan_gestures.dart';
+import 'guided_helpers.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tableo/domain.dart';
@@ -37,7 +40,7 @@ void main() {
       final before = clone(store.saved);
       await tester.pumpWidget(Tableo(store: store));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('plan-item-b')));
+      await tapPlanItem(tester, find.byKey(const ValueKey('plan-item-b')));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('plan-tool-edit')));
@@ -88,6 +91,7 @@ void main() {
       expect(store.saved['joinGap'], .1);
       await tester.tap(find.widgetWithText(TextButton, 'Modifier').first);
       await tester.pumpAndSettle();
+      await openAdvancedFields(tester);
       expect(
         tester
             .widget<TextField>(field('Espacement de jonction (m, 0 = contact)'))
@@ -117,7 +121,10 @@ void main() {
       );
       await tester.tap(find.text('Plan de salle').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey('plan-item-${before['id']}')));
+      await tapPlanItem(
+        tester,
+        find.byKey(ValueKey('plan-item-${before['id']}')),
+      );
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('plan-tool-edit')));

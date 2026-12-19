@@ -138,8 +138,14 @@ void main() {
     await t.tap(find.text('Réservations').first);
     await t.pumpAndSettle();
     await t.scrollUntilVisible(
-      find.text('Mettre en attente'),
-      150,
+      find
+          .byWidgetPredicate(
+            (w) =>
+                w is PopupMenuButton<String> &&
+                (w.tooltip ?? '').startsWith('Actions de '),
+          )
+          .first,
+      120,
       scrollable: find
           .descendant(
             of: find.byKey(const ValueKey('reservations-list')),
@@ -147,9 +153,15 @@ void main() {
           )
           .first,
     );
-    await Scrollable.ensureVisible(
-      t.element(find.widgetWithText(TextButton, 'Mettre en attente')),
-      alignment: .5,
+    await t.pumpAndSettle();
+    await t.tap(
+      find
+          .byWidgetPredicate(
+            (w) =>
+                w is PopupMenuButton<String> &&
+                (w.tooltip ?? '').startsWith('Actions de '),
+          )
+          .first,
     );
     await t.pumpAndSettle();
     await t.tap(find.text('Mettre en attente'));
@@ -157,7 +169,36 @@ void main() {
     await t.tap(find.text('Confirmer').last);
     await t.pumpAndSettle();
     expect(rows(store.saved, 'groups').single['waiting'], true);
+    await t.scrollUntilVisible(
+      find
+          .byWidgetPredicate(
+            (w) =>
+                w is PopupMenuButton<String> &&
+                (w.tooltip ?? '').startsWith('Actions de '),
+          )
+          .first,
+      120,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('reservations-list')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(
+      find
+          .byWidgetPredicate(
+            (w) =>
+                w is PopupMenuButton<String> &&
+                (w.tooltip ?? '').startsWith('Actions de '),
+          )
+          .first,
+    );
+    await t.pumpAndSettle();
     expect(find.text('Confirmer la réservation'), findsOneWidget);
+    await t.tapAt(const Offset(2, 2));
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('Annuler'));
     await t.pumpAndSettle();
     expect(rows(store.saved, 'groups').single['waiting'], isNot(true));

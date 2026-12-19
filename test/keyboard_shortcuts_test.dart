@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,7 +91,8 @@ void main() {
       final stock = clone(p)['types'];
       await tester.pumpWidget(Tableo(store: MemoryStore([p])));
       await tester.pumpAndSettle();
-      await tester.tap(
+      await tapPlanItem(
+        tester,
         find.byKey(ValueKey('plan-item-${tables(p).first['id']}')),
       );
       await tester.pumpAndSettle();
@@ -147,7 +150,7 @@ void main() {
         if (id != 'a') {
           await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         }
-        await tester.tap(find.byKey(ValueKey('plan-item-$id')));
+        await tapPlanItem(tester, find.byKey(ValueKey('plan-item-$id')));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pumpAndSettle();
         if (id != 'a') {
@@ -178,7 +181,7 @@ void main() {
           before = clone(plan([table('a', 3, 3)], 'Aucun'));
       await tester.pumpWidget(Tableo(store: MemoryStore([p])));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('plan-item-a')));
+      await tapPlanItem(tester, find.byKey(const ValueKey('plan-item-a')));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('plan-tool-edit')));

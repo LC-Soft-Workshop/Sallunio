@@ -99,33 +99,15 @@ extension _MixedFurnitureEditors on _HomeState {
     draft['obliqueSettings'] = v;
     draft['arrangementMode'] = 'Oblique';
     refreshMixed(() => arranging = true);
-    final progress = DialogRoute<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const PopScope(
-        canPop: false,
-        child: KeyboardDialog(
-          content: Row(
-            children: [
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(),
-              ),
-              SizedBox(width: 16),
-              Expanded(child: Text('Disposition en cours…')),
-            ],
-          ),
-        ),
-      ),
-    );
-    unawaited(Navigator.of(context).push(progress));
     try {
-      final result = await (widget.arrangementRunner ?? arrangeInBackground)(
+      final result = await _placementDialog(
+        context,
+        'Disposition en cours…',
+        'arrange',
         draft,
+        runner: widget.arrangementRunner,
       );
-      if (!mounted) return;
-      if (progress.isActive) progress.navigator?.removeRoute(progress);
+      if (result == null || !mounted || planReadOnly) return;
       refreshMixed(() => arranging = false);
       final warnings = (result['obliqueWarnings'] as List? ?? [])
           .cast<String>();
@@ -156,10 +138,11 @@ extension _MixedFurnitureEditors on _HomeState {
         );
         if (proceed != true || !mounted) return;
       }
+      if (!await reviewLayout(result)) return;
       change(() {
         p!.clear();
         p!.addAll(result);
-      });
+      }, reason: 'Avant disposition automatique');
       final geometry = PlanGeometry(p!, rows(p!, 'items'));
       final lost = tables(p!).fold<int>(
         0,
@@ -168,23 +151,25 @@ extension _MixedFurnitureEditors on _HomeState {
       toast(
         lost == 0
             ? 'Tables disposées. Vérifier les contrôles de préparation.'
-            : 'Tables disposées ; $lost place(s) bloquée(s) au mur retirée(s) de la capacité utilisable. Vérifier les assignations.',
+: 'Tables disposées. $lost place(s) côté mur retirée(s) de la capacité utilisable. Vérifiez les attributions.',
       );
     } catch (e) {
       if (mounted) {
         toast('Disposition impossible : $e. Le plan précédent est conservé.');
       }
     } finally {
-      if (progress.isActive) progress.navigator?.removeRoute(progress);
       if (mounted) refreshMixed(() => arranging = false);
     }
   }
 
   Future<void> assignmentSettings(Json event) async {
+    final modes = eventBookingModes(event);
     final v = await form(
       'Attribution de l’événement',
       {
-        'assignmentMode': eventAssignmentMode(event),
+        'assignmentMode': modes.contains(eventAssignmentMode(event))
+            ? eventAssignmentMode(event)
+            : modes.first,
         'standUnit': event['standUnit'] ?? standUnits.first,
         'allowMixedStandTypes': mixedStandTypesAllowed(event) ? 'Oui' : 'Non',
         'seatingAssignment': event['seatingAssignment'] ?? 'Attribué',
@@ -195,8 +180,24 @@ extension _MixedFurnitureEditors on _HomeState {
         'allowMixedStandTypes': 'Autoriser des modèles différents pour un stand (tables ou mètres linéaires)',
         'seatingAssignment': 'Placement (libre : garde seulement les places manuelles/verrouillées)',
       },
+      fieldVisible: (_, key) {
+        if (key == 'assignmentMode') return modes.length > 1;
+        if (['standUnit', 'allowMixedStandTypes'].contains(key)) {
+          return modes.contains(assignmentModes[1]);
+        }
+        if (key == 'seatingAssignment') {
+          return modes.contains(assignmentModes.first);
+        }
+        return true;
+      },
+      radioChoices: {
+        'assignmentMode',
+        'standUnit',
+        'allowMixedStandTypes',
+        'seatingAssignment',
+      },
       choices: {
-        'assignmentMode': assignmentModes,
+        'assignmentMode': modes,
         'standUnit': standUnits,
         'allowMixedStandTypes': ['Non', 'Oui'],
         'seatingAssignment': ['Attribué', 'Libre'],
@@ -549,7 +550,7 @@ extension _MixedFurnitureEditors on _HomeState {
     final v = await form(
       'Disposition des sièges face à la scène',
       {
-        'scene': settings['scene'] ?? zones.first['id'],
+        'scene': defaultStageId(p!, zones, settings['scene']),
         '_wall':
             selection?['wallSupport'] ??
             layoutSavedSettings(p!, selection)['wallSupport'] ??
@@ -625,6 +626,7 @@ extension _MixedFurnitureEditors on _HomeState {
     refreshMixed(() => arranging = true);
     await Future<void>.delayed(const Duration(milliseconds: 30));
     try {
+      if (!mounted || planReadOnly) return;
       final draft = clone(p!);
       if (selection != null) draft['layoutSelection'] = selection;
       draft['wallSupport'] = v.remove('_wall');
@@ -633,15 +635,20 @@ extension _MixedFurnitureEditors on _HomeState {
       }
       draft['audienceSettings'] = v;
       draft['arrangementMode'] = 'Scène';
-      final result = await (widget.arrangementRunner ?? arrangeInBackground)(
+      final result = await _placementDialog(
+        context,
+        'Disposition en cours…',
+        'arrange',
         draft,
+        runner: widget.arrangementRunner,
       );
-      if (!mounted) return;
+      if (!mounted || result == null || planReadOnly) return;
+      if (!await reviewLayout(result)) return;
       final outside = number(result['layoutUnplacedCount']).toInt();
       change(() {
         p!.clear();
         p!.addAll(result);
-      });
+      }, reason: 'Avant disposition automatique');
       toast(
         outside == 0
             ? 'Sièges disposés. Espacements réglés dans Confort.'

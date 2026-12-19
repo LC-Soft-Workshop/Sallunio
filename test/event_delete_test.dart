@@ -30,6 +30,67 @@ class EventStore extends Store {
 
 void main() {
   testWidgets(
+    'Each event previews its own arrangement in a shared room before deletion',
+    (t) async {
+      desktop(t);
+      final store = EventStore();
+      final first = store.events.single..['activities'] = ['Loto'];
+      final second = newProject('Soirée du samedi')..['activities'] = ['Repas'];
+      store.events.add(second);
+      await t.pumpWidget(Tableo(store: store));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Événements').first);
+      await t.pumpAndSettle();
+      Finder card(Json event) =>
+          find.byKey(ValueKey('event-preview-${event["id"]}'));
+      expect(
+        find.descendant(
+          of: card(first),
+          matching: find.textContaining('6 tables'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: card(second),
+          matching: find.textContaining('Aucun mobilier dans la salle'),
+        ),
+        findsOneWidget,
+      );
+      await t.ensureVisible(
+        find.byTooltip('Agrandir le plan de Soirée du samedi · Repas'),
+      );
+      await t.tap(
+        find.byTooltip('Agrandir le plan de Soirée du samedi · Repas'),
+      );
+      await t.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.text('Soirée du samedi · Repas'), findsOneWidget);
+      await t.tap(find.text('Fermer'));
+      await t.pumpAndSettle();
+      final remove = find.descendant(
+        of: card(second),
+        matching: find.text('Supprimer'),
+      );
+      await t.ensureVisible(remove);
+      await t.tap(remove);
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byTooltip(
+            'Agrandir le plan de Soirée du samedi · Repas',
+          ),
+        ),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Annuler'));
+      await t.pumpAndSettle();
+      expect(store.events, hasLength(2));
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'A locked last event explains deletion and can be unlocked locally',
     (tester) async {
       desktop(tester);
@@ -71,8 +132,14 @@ void main() {
     await tester.tap(find.text('Événements').first);
     await tester.pumpAndSettle();
     for (var remaining = 3; remaining > 0; remaining--) {
-      expect(find.text('Supprimer'), findsNWidgets(remaining));
-      await tester.tap(find.text('Supprimer').first);
+      expect(store.events, hasLength(remaining));
+      // Cards below the viewport are built on demand.
+      final remove = find.descendant(
+        of: find.byKey(ValueKey('event-preview-${store.events.first["id"]}')),
+        matching: find.text('Supprimer'),
+      );
+      await tester.ensureVisible(remove);
+      await tester.tap(remove);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confirmer'));
       await tester.pumpAndSettle();

@@ -20,9 +20,13 @@ void main() {
       await tester.pumpAndSettle();
 
       Future<void> arrange() async {
-        await tester.tap(find.text('Disposer mobilier'));
+        await tester.tap(find.text('Aménager la salle'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Réorganiser le mobilier existant'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Disposer'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Appliquer'));
         await tester.pumpAndSettle();
         expect(find.byType(SnackBar), findsOneWidget);
       }

@@ -69,8 +69,14 @@ void main() {
       await tester.pumpAndSettle();
       Future<void> removePlace() async {
         await tester.scrollUntilVisible(
-          find.text('Préférences'),
-          150,
+          find
+              .byWidgetPredicate(
+                (w) =>
+                    w is PopupMenuButton<String> &&
+                    (w.tooltip ?? '').startsWith('Actions de '),
+              )
+              .first,
+          120,
           scrollable: find
               .descendant(
                 of: find.byKey(const ValueKey('reservations-list')),
@@ -78,9 +84,15 @@ void main() {
               )
               .first,
         );
-        await Scrollable.ensureVisible(
-          tester.element(find.widgetWithText(TextButton, 'Préférences')),
-          alignment: .5,
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find
+              .byWidgetPredicate(
+                (w) =>
+                    w is PopupMenuButton<String> &&
+                    (w.tooltip ?? '').startsWith('Actions de '),
+              )
+              .first,
         );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Préférences'));
@@ -124,7 +136,7 @@ void main() {
     expect(gs.first['separate'], '');
     expect(workspaceStats(p)['reserved'], 7);
     expect(workspaceStats(p)['assigned'], 7);
-    expect(workspaceStats(p)['free'], 29);
+    expect(workspaceStats(p)['free'], 28);
     expect(occupancy(p, tables(p).first['id']), 0);
     validateProject(p);
   });
@@ -238,6 +250,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Autres actions de réservation'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Tout supprimer'));
       await tester.pumpAndSettle();
       expect(
@@ -247,6 +261,8 @@ void main() {
       await tester.tap(find.text('Annuler'));
       await tester.pumpAndSettle();
       expect(store.saved, initial);
+      await tester.tap(find.byTooltip('Autres actions de réservation'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Tout supprimer'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confirmer'));
@@ -289,8 +305,14 @@ void main() {
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.byTooltip('Supprimer le groupe'),
-        150,
+        find
+            .byWidgetPredicate(
+              (w) =>
+                  w is PopupMenuButton<String> &&
+                  (w.tooltip ?? '').startsWith('Actions de '),
+            )
+            .first,
+        120,
         scrollable: find
             .descendant(
               of: find.byKey(const ValueKey('reservations-list')),
@@ -298,12 +320,18 @@ void main() {
             )
             .first,
       );
-      await Scrollable.ensureVisible(
-        tester.element(find.byTooltip('Supprimer le groupe')),
-        alignment: .5,
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .byWidgetPredicate(
+              (w) =>
+                  w is PopupMenuButton<String> &&
+                  (w.tooltip ?? '').startsWith('Actions de '),
+            )
+            .first,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Supprimer le groupe'));
+      await tester.tap(find.text('Supprimer'));
       await tester.pumpAndSettle();
       expect(find.textContaining('1 groupe, 1 personne(s)'), findsOneWidget);
       await tester.tap(find.text('Confirmer'));

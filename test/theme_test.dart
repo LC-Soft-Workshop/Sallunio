@@ -15,6 +15,41 @@ import 'flutter_paths.dart' show materialIconsPath;
 import 'ui_test.dart' show MemoryStore;
 
 void main() {
+  testWidgets('Logo palette works with the two brightness modes', (
+    tester,
+  ) async {
+    desktop(tester);
+    final store = MemoryStore();
+    await tester.pumpWidget(Tableo(store: store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Choisir les couleurs'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.ancestor(
+        of: find.text('Sallunio'),
+        matching: find.byType(CheckedPopupMenuItem<bool>),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(store.logoPalette, true);
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.theme!.colorScheme.primary, const Color(0xff163fc5));
+    expect(app.darkTheme!.colorScheme.primary, const Color(0xffa0bddb));
+    final dark = app.darkTheme!.colorScheme;
+    for (final (ink, background) in [
+      (dark.primary, dark.surfaceContainerHighest),
+      (dark.primary, dark.surface),
+      (dark.onSurfaceVariant, dark.surfaceContainerHighest),
+      (dark.onPrimary, dark.primary),
+      (dark.onPrimaryContainer, dark.primaryContainer),
+      (dark.onSecondaryContainer, dark.secondaryContainer),
+    ]) {
+      final a = ink.computeLuminance() + .05;
+      final b = background.computeLuminance() + .05;
+      expect(a > b ? a / b : b / a, greaterThanOrEqualTo(4.5));
+    }
+  });
+
   testWidgets(
     'Sun/moon switch changes theme, keeps current page and event data',
     (tester) async {
@@ -37,7 +72,7 @@ void main() {
         ThemeMode.dark,
       );
       expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
-      expect(find.text('1. Importer les réservations (CSV)'), findsOneWidget);
+      expect(find.text('Importer les réservations (CSV)'), findsOneWidget);
       expect(store.darkMode, true);
       expect(store.projects.first, before);
       await tester.tap(find.text('Plan de salle').first);

@@ -99,7 +99,7 @@ void main() {
         ),
       );
       expect(store.saved, initial);
-      await tester.tap(find.text('1. Importer les réservations (CSV)'));
+      await tester.tap(find.text('Importer les réservations (CSV)'));
       await tester.pumpAndSettle();
       final input = tester.widget<TextField>(
         find

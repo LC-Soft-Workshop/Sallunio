@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -44,7 +46,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Disposer mobilier'));
+      await tester.tap(find.text('Aménager la salle'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Réorganiser le mobilier existant'));
       await tester.pumpAndSettle();
       final snapshot = find.byKey(const ValueKey('parcours-snapshot'));
       await tester.ensureVisible(snapshot);
@@ -79,6 +83,8 @@ void main() {
       });
       await tester.tap(find.text('Disposer'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Appliquer'));
+      await tester.pumpAndSettle();
       expect(
         rows(p, 'items').firstWhere((i) => i['id'] == 'bar')['parcoursAccess'],
         'À desservir',
@@ -92,7 +98,9 @@ void main() {
       );
       expect(parcoursWarnings(p), isEmpty);
       expect(p['parcoursPlan']['services'].single['id'], 'bar');
-      await tester.tap(find.text('Disposer mobilier'));
+      await tester.tap(find.text('Aménager la salle'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Réorganiser le mobilier existant'));
       await tester.pumpAndSettle();
       final refreshed = tester.widget<ParcoursSnapshot>(
         find.byType(ParcoursSnapshot),
@@ -134,9 +142,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         final zone = find.byKey(const ValueKey('plan-item-bar'));
-        await tester.tap(zone);
+        await tapPlanItem(tester, zone);
         await tester.pump(const Duration(milliseconds: 80));
-        await tester.tap(zone);
+        await tapPlanItem(tester, zone);
         await tester.pumpAndSettle();
         expect(
           find.text('Rôle dans le parcours visiteurs'),

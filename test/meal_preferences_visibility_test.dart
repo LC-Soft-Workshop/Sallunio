@@ -94,7 +94,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('+ Repas'), findsNothing);
       expect(find.textContaining('Allergie fictive'), findsNothing);
-      await tester.ensureVisible(find.text('Préférences'));
+      await tester.scrollUntilVisible(
+        find
+            .byWidgetPredicate(
+              (w) =>
+                  w is PopupMenuButton<String> &&
+                  (w.tooltip ?? '').startsWith('Actions de '),
+            )
+            .first,
+        120,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('reservations-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .byWidgetPredicate(
+              (w) =>
+                  w is PopupMenuButton<String> &&
+                  (w.tooltip ?? '').startsWith('Actions de '),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Préférences'));
       await tester.pumpAndSettle();
       expect(find.text('Allergies'), findsNothing);
@@ -116,7 +142,33 @@ void main() {
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
       expect(find.text('+ Repas'), findsOneWidget);
-      await tester.ensureVisible(find.text('Préférences'));
+      await tester.scrollUntilVisible(
+        find
+            .byWidgetPredicate(
+              (w) =>
+                  w is PopupMenuButton<String> &&
+                  (w.tooltip ?? '').startsWith('Actions de '),
+            )
+            .first,
+        120,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('reservations-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .byWidgetPredicate(
+              (w) =>
+                  w is PopupMenuButton<String> &&
+                  (w.tooltip ?? '').startsWith('Actions de '),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Préférences'));
       await tester.pumpAndSettle();
       expect(find.text('Allergies'), findsOneWidget);

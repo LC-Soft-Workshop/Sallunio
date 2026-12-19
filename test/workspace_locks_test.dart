@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,10 +23,10 @@ void main() {
       final item = find.byKey(
         ValueKey('plan-item-${tables(store.saved).first['id']}'),
       );
-      await t.drag(item, const Offset(70, 40));
+      await dragPlanItem(t, item, const Offset(70, 40));
       await t.pumpAndSettle();
       expect(rows(store.saved, 'items'), before);
-      await t.tap(item);
+      await tapPlanItem(t, item);
       await t.pump(const Duration(milliseconds: 350));
       await t.pumpAndSettle();
       await t.sendKeyEvent(LogicalKeyboardKey.delete);
@@ -35,14 +37,14 @@ void main() {
       expect(
         t
             .widget<FilledButton>(
-              find.widgetWithText(FilledButton, 'Disposer mobilier'),
+              find.widgetWithText(FilledButton, 'Aménager la salle'),
             )
             .onPressed,
         isNull,
       );
       await t.tap(find.text('Réservations').first);
       await t.pumpAndSettle();
-      await t.tap(find.text('2. Attribuer les groupes aux tables'));
+      await t.tap(find.text('Attribuer automatiquement'));
       await t.pumpAndSettle();
       expect(workspaceStats(store.saved)['assigned'], 19);
       expect(rows(store.saved, 'items'), before);
@@ -66,7 +68,8 @@ void main() {
       await t.pumpAndSettle();
       expect(store.saved['eventLocked'], true);
       final before = clone(store.saved);
-      await t.drag(
+      await dragPlanItem(
+        t,
         find.byKey(ValueKey('plan-item-${tables(store.saved).first['id']}')),
         const Offset(70, 40),
       );
@@ -90,7 +93,7 @@ void main() {
       expect(store.saved['eventLocked'], false);
       await t.tap(find.text('Réservations').first);
       await t.pumpAndSettle();
-      await t.tap(find.text('2. Attribuer les groupes aux tables'));
+      await t.tap(find.text('Attribuer automatiquement'));
       await t.pumpAndSettle();
       expect(workspaceStats(store.saved)['assigned'], 19);
       expect(t.takeException(), isNull);

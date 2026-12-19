@@ -21,6 +21,9 @@ Json labelledPlan() {
     {'table': id, 'count': 3},
   ];
   groups[1]['name'] = 'Morgan';
+  // This fixture checks the spare chair with five ordinary reservations.
+  groups[1]['needs'] = '';
+  groups[1]['companion'] = false;
   groups[1]['alloc'] = [
     {'table': id, 'count': 2},
   ];
@@ -30,6 +33,15 @@ Json labelledPlan() {
 }
 
 void main() {
+  test('A mobility space replaces the spare chair without losing a name', () {
+    final p = labelledPlan();
+    rows(p, 'groups')[1]['needs'] = 'Fauteuil';
+    final labels = tablePlaceLabels(p, tables(p).first);
+    expect(
+      labels,
+      unorderedEquals(['Camille', 'Camille', 'Camille', 'Morgan', 'Morgan']),
+    );
+  });
   test(
     'One label per usable place, repeated by allocation, remaining place free',
     () {
@@ -88,7 +100,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('plan-tool-display')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Afficher les noms sur le mobilier'));
+      await tester.tap(
+        find.ancestor(
+          of: find.text('Afficher les noms sur le mobilier'),
+          matching: find.byType(CheckedPopupMenuItem<String>),
+        ),
+      );
       await tester.pumpAndSettle();
       Iterable<PlaceLabelsPainter> painters() => tester
           .widgetList<CustomPaint>(find.byType(CustomPaint))

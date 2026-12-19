@@ -1,3 +1,6 @@
+import 'plan_gestures.dart';
+import 'guided_helpers.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,8 +31,31 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.text('Préférences', skipOffstage: false).first,
+      await tester.scrollUntilVisible(
+        find
+            .byWidgetPredicate(
+              (w) =>
+                  w is PopupMenuButton<String> &&
+                  (w.tooltip ?? '').startsWith('Actions de '),
+            )
+            .first,
+        120,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('reservations-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .byWidgetPredicate(
+              (w) =>
+                  w is PopupMenuButton<String> &&
+                  (w.tooltip ?? '').startsWith('Actions de '),
+            )
+            .first,
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Préférences').first);
@@ -59,13 +85,10 @@ void main() {
     store.saved['groups'] = [];
     await tester.pumpWidget(Tableo(store: store));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey('plan-item-${table['id']}')));
+    await tapPlanItem(tester, find.byKey(ValueKey('plan-item-${table['id']}')));
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('plan-tool-adapted')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('plan-tool-adapted')));
-    await tester.pumpAndSettle();
+    await openPlanTool(tester, 'adapted');
     await tester.tap(find.text('Ajouter un emplacement adapté'));
     await tester.pumpAndSettle();
     expect(find.textContaining('5 places utilisables'), findsOneWidget);
@@ -144,7 +167,10 @@ void main() {
         store.saved = p;
         await tester.pumpWidget(Tableo(store: store));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(ValueKey('plan-item-${zone['id']}')));
+        await tapPlanItem(
+          tester,
+          find.byKey(ValueKey('plan-item-${zone['id']}')),
+        );
         await tester.pump(const Duration(milliseconds: 350));
         await tester.pumpAndSettle();
         final handle = find.byKey(ValueKey('resize-${zone['id']}-$corner'));
@@ -182,10 +208,16 @@ void main() {
       final before = clone(store.saved);
       await tester.pumpWidget(Tableo(store: store));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey('plan-item-${ts[0]['id']}')));
+      await tapPlanItem(
+        tester,
+        find.byKey(ValueKey('plan-item-${ts[0]['id']}')),
+      );
       await tester.pump(const Duration(milliseconds: 350));
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.tap(find.byKey(ValueKey('plan-item-${ts[1]['id']}')));
+      await tapPlanItem(
+        tester,
+        find.byKey(ValueKey('plan-item-${ts[1]['id']}')),
+      );
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
@@ -214,11 +246,7 @@ void main() {
       final store = SnapshotStore(), before = clone(SnapshotStore().saved);
       await tester.pumpWidget(Tableo(store: store));
       await tester.pumpAndSettle();
-      final button = find.byKey(const ValueKey('plan-tool-measure'));
-      await tester.ensureVisible(button);
-      await tester.pumpAndSettle();
-      await tester.tap(button);
-      await tester.pumpAndSettle();
+      await openPlanTool(tester, 'measure');
       final overlay = find.byKey(const ValueKey('distance-overlay'));
       final point = tester.getTopLeft(overlay) + const Offset(60, 60);
       await tester.tapAt(point);

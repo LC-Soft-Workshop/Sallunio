@@ -26,6 +26,78 @@ Json comfortPlan() {
 }
 
 void main() {
+  test('Shared space uses two seated depths and a single free strip', () {
+    final p = comfortPlan();
+    p['comfort'] = {
+      ...eventComfort(p),
+      'sharedClearance': true,
+      'sharedGap': .15,
+      'sharedPmrGap': .60,
+      'seatDepth': .55,
+      'pmrDepth': 1.2,
+      'tableGap': 2.8,
+      'pmrAisleWidth': 1.5,
+    };
+    final a = tables(p).first, b = tables(p).last;
+    a.addAll({'w': .8, 'h': 1.8, 'capacity': 6, 'x': 5.0, 'y': 5.2});
+    b.addAll({'w': .8, 'h': 1.8, 'capacity': 6, 'x': 8.15, 'y': 5.2});
+    double gap() => tablePassageGap(p, a, b, PlanGeometry(p, rows(p, 'items')));
+    expect(gap(), closeTo(1.25, 1e-6));
+    a['adaptedPlaces'] = [
+      for (final n in [0, 2]) {'slot': n, 'width': .9, 'depth': 1.2},
+    ];
+    expect(gap(), closeTo(2.35, 1e-6));
+    expect(fits(p, a, rows(p, 'items')), true);
+    b['x'] = 8.14;
+    expect(fits(p, a, rows(p, 'items')), false);
+    b['adaptedPlaces'] = [
+      for (final n in [0, 2]) {'slot': n, 'width': .9, 'depth': 1.2},
+    ];
+    expect(gap(), closeTo(3, 1e-6));
+    expect(eventCirculation(p, pmr: true), 1.5);
+    p['comfort']['sharedClearance'] = false;
+    expect(gap(), closeTo(3.9, 1e-6));
+    p['comfort']['sharedClearance'] = true;
+    p['arrangementMode'] = 'Parcours';
+    expect(gap(), eventCirculation(p));
+  });
+  testWidgets(
+    'Shared clearance preview persists without changing the existing plan',
+    (tester) async {
+      desktop(tester);
+      final store = SnapshotStore();
+      final before = clone(store.saved);
+      await tester.pumpWidget(Tableo(store: store));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('plan-tool-settings')),
+      );
+      await tester.tap(find.byKey(const ValueKey('plan-tool-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confort').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('comfort-shared-clearance')));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Fauteuil et chaise · 2,35 m'),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('comfort-sharedPmrGap')),
+        '0,70',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Fauteuil et chaise · 2,45 m'),
+        findsOneWidget,
+      );
+      await save(tester);
+      expect(store.saved['comfort']['sharedClearance'], true);
+      expect(store.saved['comfort']['sharedPmrGap'], .7);
+      expect(store.saved['items'], before['items']);
+      expect(store.saved['groups'], before['groups']);
+    },
+  );
   test('Comfort applies to a generated parcours and invalidates it only on a real setting change', () {
     final p = market(count: 8);
     p['comfort'] = comfortableDefaults(p);
@@ -187,21 +259,36 @@ void main() {
       });
       await tester.pumpWidget(Tableo(store: store));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const ValueKey('plan-tool-settings')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('plan-tool-settings')),
+      );
       await tester.tap(find.byKey(const ValueKey('plan-tool-settings')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confort').last);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('comfort-recommended')));
       await tester.pumpAndSettle();
+      final compact = find.byKey(const ValueKey('comfort-compact-wall'));
+      await tester.ensureVisible(compact);
+      await tester.pumpAndSettle();
+      await tester.tap(compact);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('comfort-wallChairClearance')),
+        '0,45',
+      );
       final field = find.byKey(const ValueKey('comfort-seatWidth'));
       await tester.ensureVisible(field);
       await tester.enterText(field, '0,60');
       await save(tester);
       expect(store.saved['comfort']['seatWidth'], .6);
+      expect(store.saved['comfort']['compactChairWall'], true);
+      expect(store.saved['comfort']['wallChairClearance'], .45);
       expect(store.saved['items'], positions['items']);
       expect(store.saved['groups'], positions['groups']);
-      await tester.ensureVisible(find.byKey(const ValueKey('plan-tool-settings')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('plan-tool-settings')),
+      );
       await tester.tap(find.byKey(const ValueKey('plan-tool-settings')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confort').last);

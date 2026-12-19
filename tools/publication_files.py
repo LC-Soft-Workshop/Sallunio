@@ -4,6 +4,7 @@ import subprocess
 import sys
 
 EXACT = {
+    'test/flutter_test_config.dart', 'test/guided_helpers.dart', 'test/plan_gestures.dart',
     '.gitignore', '.gitattributes', '.metadata', 'README.md', 'CHANGELOG.md',
     'DONNEES-ET-MISES-A-JOUR.md', 'pubspec.yaml', 'pubspec.lock', 'analysis_options.yaml',
     'examples/modele-reservations.csv', 'test/fixtures/logo-fiches.png', 'test/flutter_paths.dart',

@@ -57,7 +57,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('1. Importer les réservations (CSV)'));
+      await tester.tap(find.text('Importer les réservations (CSV)'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Parcourir • Ouvrir'));
       await tester.pumpAndSettle();
@@ -93,7 +93,13 @@ void main() {
       ]) {
         await tester.tap(find.text('Fichiers ▾'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text(action));
+        await tester.tap(
+          find.text(switch (action) {
+            'Exporter projet' => 'Sauvegarder une copie',
+            'Importer projet' => 'Importer une sauvegarde',
+            _ => action,
+          }),
+        );
         await tester.pumpAndSettle();
         if (action == 'Export PDF' || action == 'Exporter projet') {
           await tester.tap(find.text('Continuer'));

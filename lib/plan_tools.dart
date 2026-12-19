@@ -162,7 +162,7 @@ String eventCsv(Json p, String section) {
         g['name'],
         g['count'],
         mealsEnabled(p) ? g['meal'] : '',
-        g['needs'],
+        reservationSpecialNeeds(g, includeChildren: false),
         g['allergy'],
         details.join('\n'),
         if (stands) ...[

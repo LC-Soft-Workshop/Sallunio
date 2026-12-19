@@ -245,7 +245,7 @@ extension _OrganizerEditors on _HomeState {
     if (changes.isEmpty) return;
     if (!await confirm(
       'Appliquer à la sélection ?',
-      'Seuls les champs choisis seront modifiés. Un changement d’usage retire les assignations incompatibles. Positions et rotations conservées.',
+      'Seuls les champs choisis seront modifiés. Un changement d’usage retire les attributions incompatibles. Les positions et les rotations sont conservées.',
     )) {
       return;
     }
@@ -383,7 +383,7 @@ extension _OrganizerEditors on _HomeState {
     if (waiting &&
         !await confirm(
           'Mettre en liste d’attente ?',
-          'La réservation est conservée ; ses assignations seront retirées et elle sera exclue de l’attribution automatique jusqu’à confirmation.',
+          'La réservation sera mise en attente et ses attributions seront retirées. Confirmez-la pour rétablir sa participation à l’attribution automatique.',
         )) {
       return;
     }
@@ -401,7 +401,7 @@ extension _OrganizerEditors on _HomeState {
       return;
     }
     final value = await form(
-      'Échanger les assignations',
+      'Échanger les attributions',
       {'other': others.first['id']},
       {'other': 'Autre réservation'},
       choices: {'other': others.map((g) => g['id'] as String).toList()},
@@ -433,13 +433,16 @@ extension _OrganizerEditors on _HomeState {
 
 class _PlanReview {
   final PlanGeometry geometry;
-  final List<String> alerts;
+  late final List<String> alerts;
+  late final List<PreparationFinding> findings;
   late final List<Json> assignments;
   late final Json stats;
   late final Set<String> conflicts;
   _PlanReview(Json project)
-    : geometry = PlanGeometry(project, physicalPlanItems(project)),
-      alerts = issues(project) {
+    : geometry = PlanGeometry(project, physicalPlanItems(project)) {
+    final diagnostics = planDiagnostics(project);
+    alerts = diagnostics.$1;
+    findings = diagnostics.$2;
     assignments = tableAssignments(project, geometry);
     stats = workspaceStats(project, assignments);
     final items = physicalPlanItems(project);

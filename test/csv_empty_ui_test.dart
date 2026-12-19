@@ -44,7 +44,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('1. Importer les réservations (CSV)'));
+      await tester.tap(find.text('Importer les réservations (CSV)'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find
@@ -103,6 +103,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Autres actions de réservation'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Tout supprimer'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confirmer'));
@@ -113,7 +115,7 @@ void main() {
       await tester.tap(find.text('Fermer'));
       await tester.pumpAndSettle();
       Future<void> preview() async {
-        await tester.tap(find.text('1. Importer les réservations (CSV)'));
+        await tester.tap(find.text('Importer les réservations (CSV)'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Valider'));
         for (

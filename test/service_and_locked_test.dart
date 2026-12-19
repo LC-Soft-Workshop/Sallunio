@@ -1,3 +1,5 @@
+import 'guided_helpers.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tableo/domain.dart';
@@ -35,19 +37,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(tables(store.saved).first['capacity'], 0);
       expect(find.text('T1\nService'), findsOneWidget);
-      await tester.ensureVisible(find.byTooltip('Vider la salle'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Vider la salle'));
-      await tester.pumpAndSettle();
+      await openPlanTool(tester, 'clear-room');
       await tester.tap(find.text('Zones'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Vider les éléments cochés'));
       await tester.pumpAndSettle();
       expect(rows(store.saved, 'items').any((i) => i['id'] == zoneId), true);
-      await tester.ensureVisible(find.byTooltip('Vider la salle'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Vider la salle'));
-      await tester.pumpAndSettle();
+      await openPlanTool(tester, 'clear-room');
       await tester.tap(find.text('Zones'));
       await tester.ensureVisible(find.text('Inclure les éléments verrouillés'));
       await tester.pumpAndSettle();

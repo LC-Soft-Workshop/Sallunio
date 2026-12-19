@@ -90,6 +90,7 @@ extension _PlanWorkspace on _HomeState {
   void finishPlanResize() {
     if (resizeOrigin == null) return;
     resizeOrigin = null;
+    dragSnap.value = const MagneticSnap();
     persist();
   }
 
@@ -305,6 +306,9 @@ extension _PlanWorkspace on _HomeState {
       'matrix': transform.value.storage.toList(),
       'legend': showLegend,
       'names': showPlaceLabels,
+      'seatSpace': showSeatSpace,
+      'doorSwings': showDoorSwings,
+      'doorClearance': showDoorClearance,
     };
   }
 
@@ -318,6 +322,9 @@ extension _PlanWorkspace on _HomeState {
         : Matrix4.identity();
     showLegend = true;
     showPlaceLabels = view?['names'] == true;
+    showSeatSpace = view?['seatSpace'] == true;
+    showDoorSwings = view?['doorSwings'] != false;
+    showDoorClearance = view?['doorClearance'] == true;
   }
 
   void resetPlanView() {
@@ -395,17 +402,6 @@ extension _PlanWorkspace on _HomeState {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (focusPlan && compact)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                key: const ValueKey('plan-arrange-button'),
-                onPressed: arranging || planReadOnly
-                    ? null
-                    : () => arrangeWithOptions(),
-                child: const Text('Disposer mobilier'),
-              ),
-            ),
           Row(
             children: [
               Tooltip(
@@ -439,23 +435,11 @@ extension _PlanWorkspace on _HomeState {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (focusPlan && !compact)
-                TextButton(
-                  key: const ValueKey('plan-arrange-button'),
-                  onPressed: arranging || planReadOnly
-                      ? null
-                      : () => arrangeWithOptions(),
-                  child: const Text('Disposer mobilier'),
-                ),
               IconButton(
                 key: const ValueKey('plan-focus'),
-                tooltip: focusPlan
-                    ? 'Quitter le plan agrandi'
-                    : 'Agrandir le plan — réduire les panneaux',
-                onPressed: () => refreshMixed(() => focusPlan = !focusPlan),
-                icon: Icon(
-                  focusPlan ? Icons.fullscreen_exit : Icons.fullscreen,
-                ),
+                tooltip: 'Plein écran du plan — F11',
+                onPressed: togglePlanFocus,
+                icon: const Icon(Icons.fullscreen),
               ),
               if (selectedItems.isNotEmpty)
                 IconButton(
@@ -497,12 +481,15 @@ extension _PlanWorkspace on _HomeState {
     min(model['limit'] as int, model['quantity'] as int) -
         rows(p!, 'items').where((i) => i['type'] == model['id']).length,
   );
-  Future<void> addFurnitureQuantity(Json model) async {
+  Future<void> addFurnitureQuantity(
+    Json model, {
+    Point<double>? preferredCenter,
+  }) async {
     if (planReadOnly) return;
     final available = availableFurniture(model);
     if (available == 0 || model['enabled'] != true) return;
     if (available == 1) {
-      addTables([model]);
+      await addTables([model], preferredCenter: preferredCenter);
       return;
     }
     var input = '1';
@@ -552,7 +539,12 @@ extension _PlanWorkspace on _HomeState {
       ),
     );
     if (amount != null && mounted) {
-      addTables([model], requestedCount: amount, destination: destination);
+      await addTables(
+        [model],
+        requestedCount: amount,
+        destination: destination,
+        preferredCenter: preferredCenter,
+      );
     }
   }
 
@@ -590,73 +582,108 @@ extension _PlanWorkspace on _HomeState {
     change(() => rows(p!, 'items').add(positioned));
   }
 
-  Widget addPlanMenu() => Padding(
-    padding: const EdgeInsets.only(bottom: 3),
-    child: SizedBox(
-      width: 38,
-      height: 38,
-      child: MenuAnchor(
-        builder: (c, controller, child) => IconButton(
+  Widget addPlanMenu() => KeyedSubtree(
+    key: const ValueKey('plan-control-add'),
+    child: MenuAnchor(
+      builder: (c, controller, child) => _ToolControl(
+        label: toolNamesVisible ? 'Ajouter' : null,
+        enabled: !planReadOnly,
+        active: controller.isOpen,
+        icon: Icons.add_box_outlined,
+        builder: (face, _) => IconButton(
           key: const ValueKey('plan-tool-add'),
           tooltip: 'Ajouter',
           padding: EdgeInsets.zero,
-          icon: toolFace(Icons.add_box_outlined),
+          icon: face,
           onPressed: planReadOnly
               ? null
               : () =>
                     controller.isOpen ? controller.close() : controller.open(),
         ),
-        menuChildren: [
-          SubmenuButton(
-            menuChildren: [
-              for (final model in rows(p!, 'types'))
-                MenuItemButton(
-                  key: ValueKey('add-table-type-${model['id']}'),
-                  onPressed:
-                      availableFurniture(model) > 0 && model['enabled'] == true
-                      ? () => addFurnitureQuantity(model)
-                      : null,
-                  child: Tooltip(
-                    message: availableFurniture(model) == 0
-                        ? 'Maximum autorisé atteint : ${min(model['quantity'] as int, model['limit'] as int)} élément(s) de mobilier.'
-                        : model['enabled'] != true
-                        ? 'Mobilier exclu de cet événement'
-                        : '${availableFurniture(model)} encore disponibles',
-                    child: Text(
-                      '${model['name']} — ${availableFurniture(model)} disponibles',
-                    ),
+      ),
+      menuChildren: [
+        SubmenuButton(
+          menuChildren: [
+            for (final model in rows(p!, 'types'))
+              MenuItemButton(
+                key: ValueKey('add-table-type-${model['id']}'),
+                onPressed:
+                    availableFurniture(model) > 0 && model['enabled'] == true
+                    ? () => addFurnitureQuantity(model)
+                    : null,
+                child: Tooltip(
+                  message: availableFurniture(model) == 0
+                      ? 'Maximum autorisé atteint : ${min(model['quantity'] as int, model['limit'] as int)} élément(s) de mobilier.'
+                      : model['enabled'] != true
+                      ? 'Mobilier exclu de cet événement'
+                      : '${availableFurniture(model)} encore disponibles',
+                  child: Text(
+                    '${model['name']} — ${availableFurniture(model)} disponibles',
                   ),
                 ),
-            ],
-            child: const Text('Mobilier'),
-          ),
+              ),
+          ],
+          child: const Text('Mobilier'),
+        ),
+        MenuItemButton(
+          onPressed: addPmrPlace,
+          child: const Text('Emplacement PMR'),
+        ),
+        for (final kind in [
+          'zone',
+          'obstacle',
+          'entry',
+          'exit',
+          'door',
+          'info',
+          'text',
+          'image',
+          'arrow',
+        ])
           MenuItemButton(
-            onPressed: addPmrPlace,
-            child: const Text('Emplacement PMR'),
+            onPressed: () => addObject(kind),
+            child: Text(objectLabels[kind] ?? kind),
           ),
-          for (final kind in [
-            'zone',
-            'obstacle',
-            'entry',
-            'exit',
-            'door',
-            'info',
-            'text',
-            'image',
-            'arrow',
-          ])
-            MenuItemButton(
-              onPressed: () => addObject(kind),
-              child: Text(objectLabels[kind] ?? kind),
-            ),
-        ],
-      ),
+      ],
     ),
   );
+  // Only pan when the first new item would be outside the visible viewport.
+  void revealFurniture(Json item) {
+    final canvas =
+        planCanvasSurfaceKey.currentContext?.findRenderObject() as RenderBox?;
+    if (canvas == null || !canvas.hasSize) return;
+    final viewport = Size(
+      canvas.size.width + 2 * planOrigin.dx,
+      canvas.size.height + 2 * planOrigin.dy,
+    );
+    final center =
+        planOrigin +
+        Offset(
+              number(item['x']) + number(item['w']) / 2,
+              number(item['y']) + number(item['h']) / 2,
+            ) *
+            planScale;
+    final matrix = transform.value;
+    final visible = MatrixUtils.transformPoint(matrix, center);
+    if ((Offset.zero & viewport).deflate(20).contains(visible)) return;
+    final shift = viewport.center(Offset.zero) - visible;
+    transform.value = Matrix4.translationValues(shift.dx, shift.dy, 0)
+      ..multiply(matrix);
+    savePlanView();
+    persist();
+  }
+
   Future<void> planContextMenu(Offset position, [Json? item]) async {
     if (item != null && !selectedObjects.contains(item['id'])) {
       selectPlanItem(item, additive: false);
     }
+    final project = p;
+    final canvas =
+        planCanvasSurfaceKey.currentContext?.findRenderObject() as RenderBox?;
+    final local = canvas == null
+        ? null
+        : canvas.globalToLocal(position) / planScale;
+    final anchor = local == null ? null : Point<double>(local.dx, local.dy);
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final choice = await showMenu<String>(
       context: context,
@@ -719,7 +746,7 @@ extension _PlanWorkspace on _HomeState {
               ),
             ],
     );
-    if (!mounted || choice == null) return;
+    if (!mounted || choice == null || p != project) return;
     switch (choice) {
       case 'arrange-zone':
         await arrangeWithOptions(zoneId: item!['id'] as String);
@@ -746,6 +773,10 @@ extension _PlanWorkspace on _HomeState {
         roomClear();
       case 'add':
         final models = rows(p!, 'types');
+        if (models.isEmpty) {
+          toast('Créez un modèle dans Mobilier avant de l’ajouter au plan.');
+          return;
+        }
         final chosen = await showMenu<String>(
           context: context,
           position: RelativeRect.fromRect(
@@ -763,8 +794,11 @@ extension _PlanWorkspace on _HomeState {
               ),
           ],
         );
-        if (chosen != null && mounted) {
-          addFurnitureQuantity(models.firstWhere((m) => m['id'] == chosen));
+        if (chosen != null && mounted && p == project) {
+          await addFurnitureQuantity(
+            models.firstWhere((m) => m['id'] == chosen),
+            preferredCenter: anchor,
+          );
         }
     }
   }

@@ -1,3 +1,5 @@
+import 'guided_helpers.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tableo/domain.dart';
 import 'package:tableo/main.dart';
@@ -47,10 +49,7 @@ void main() {
       final before = tables(store.saved).length;
       await t.pumpWidget(Tableo(store: store));
       await t.pumpAndSettle();
-      await t.ensureVisible(find.byTooltip('Vider la salle'));
-      await t.pumpAndSettle();
-      await t.tap(find.byTooltip('Vider la salle'));
-      await t.pumpAndSettle();
+      await openPlanTool(t, 'clear-room');
       expect(find.text('Assignations'), findsOneWidget);
       expect(find.text('Modèles de mobilier dans l’inventaire'), findsNothing);
       final checkbox = find.text('${model['name']} (${ids.length})');
@@ -127,19 +126,13 @@ void main() {
       ).firstWhere((i) => i['kind'] == 'zone')['fixed'] = false;
       await tester.pumpWidget(Tableo(store: store));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byTooltip('Vider la salle'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Vider la salle'));
-      await tester.pumpAndSettle();
+      await openPlanTool(tester, 'clear-room');
       await tester.tap(find.text('Zones'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Annuler'));
       await tester.pumpAndSettle();
       expect(rows(store.saved, 'items').length, rows(initial, 'items').length);
-      await tester.ensureVisible(find.byTooltip('Vider la salle'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Vider la salle'));
-      await tester.pumpAndSettle();
+      await openPlanTool(tester, 'clear-room');
       await tester.tap(find.text('Zones'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Vider les éléments cochés'));

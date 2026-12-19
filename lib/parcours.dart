@@ -123,6 +123,13 @@ String parcoursSignature(Json p) => jsonEncode([
       i['parcoursBlock'],
       i['parcoursAccess'],
       i['parcoursPassage'],
+      if (i['kind'] == 'door' &&
+          (doorOpenings.skip(1).contains(i['opening']) ||
+              i['doorPmr'] == 'Oui')) ...[
+        i['opening'],
+        i['doorPmr'],
+        i['angle'],
+      ],
     ],
 ]);
 bool parcoursCurrent(Json p) =>
@@ -182,7 +189,7 @@ List<String> parcoursWarnings(Json p) {
   if (!parcoursActive(p) || p['parcoursPlan'] == null) return [];
   if (!parcoursCurrent(p)) {
     return [
-      'Parcours : plan modifié, relancer Disposer mobilier pour vérifier les accès.',
+      'Parcours : plan modifié, relancer Aménager la salle pour vérifier les accès.',
     ];
   }
   final warnings = (p['parcoursPlan']['warnings'] as List)
@@ -1186,6 +1193,44 @@ class _PublicGrid {
   int? nearest(Point<double> target, {double? limit, Set<int>? candidates}) {
     int? best;
     var distance = limit ?? double.infinity;
+    // The frontage probes have a small radius. Search the sorted, irregular
+    // axes in the original row order, preserving tie-breaking at equal distance.
+    if (limit != null && candidates == null && limit.isFinite) {
+      int lower(List<double> axis, double v) {
+        var lo = 0, hi = axis.length;
+        while (lo < hi) {
+          final m = (lo + hi) ~/ 2;
+          if (axis[m] < v) {
+            lo = m + 1;
+          } else {
+            hi = m;
+          }
+        }
+        return lo;
+      }
+
+      final left = lower(xs, target.x - limit - .0000001);
+      for (
+        var y = lower(ys, target.y - limit - .0000001);
+        y < ny && ys[y] <= target.y + limit + .0000001;
+        y++
+      ) {
+        for (
+          var x = left;
+          x < nx && xs[x] <= target.x + limit + .0000001;
+          x++
+        ) {
+          final id = y * nx + x;
+          if (!free.contains(id)) continue;
+          final d = point(id).distanceTo(target);
+          if (d < distance) {
+            best = id;
+            distance = d;
+          }
+        }
+      }
+      return best;
+    }
     for (final id in candidates ?? free) {
       final d = point(id).distanceTo(target);
       if (d < distance) {
@@ -2638,6 +2683,11 @@ int arrangeParcours(Json p) {
       pairs <= max(8, min(24, tables(base).length ~/ 2));
       pairs++
     ) {
+      placementProgress?.call(
+        vertical ? 'Parcours vertical' : 'Parcours horizontal',
+        pairs - 1,
+        max(8, min(24, tables(base).length ~/ 2)),
+      );
       if (imposed) {
         choices.add(_build(base, vertical, pairs, 3, maze: true));
         if (accesses.length > 1) {
@@ -2696,7 +2746,13 @@ int arrangeParcours(Json p) {
   final routeCache = <_Layout, Json>{};
   if (!imposed && !parcoursClosed(p)) {
     final viable = <_Layout>[];
+    var tested = 0;
     for (final layout in evaluated) {
+      placementProgress?.call(
+        'Vérification des parcours',
+        tested++,
+        evaluated.length,
+      );
       final result = _routes(layout);
       routeCache[layout] = result;
       if ((result['warnings'] as List).isEmpty) viable.add(layout);
@@ -2769,7 +2825,18 @@ int arrangeParcours(Json p) {
   _Layout? best;
   Json? routes;
   var score = double.negativeInfinity;
+  var reviewed = 0;
   for (final layout in evaluated) {
+    placementProgress?.call(
+      'Comparaison des parcours',
+      reviewed++,
+      evaluated.length,
+    );
+    if (routes != null &&
+        (routes['warnings'] as List).isEmpty &&
+        layout.count * 10000 - layout.blocks.length * 20 <= score) {
+      continue;
+    }
     final result = routeCache[layout] ?? _routes(layout);
     final value =
         layout.count * 10000 -

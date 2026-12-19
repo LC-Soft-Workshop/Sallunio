@@ -40,7 +40,9 @@ def audit_material_icons(source):
     u32 = lambda at: struct.unpack_from('>I', data, at)[0]
     try:
         cmap = next(u32(12+n*16+8) for n in range(u16(4)) if data[12+n*16:16+n*16] == b'cmap')
-        needed = {0xf04ba: 'Sélection', 0xf4a1: 'Affichage', 0xef56: 'Vider la salle', 0xf36e: 'Réglages'}
+        needed = {0xf04ba: 'Sélection', 0xf4a1: 'Affichage', 0xef56: 'Vider la salle', 0xf36e: 'Réglages',
+                  0xef32: 'Loto', 0xef38: 'Soirée', 0xf25c: 'Marché de Noël',
+                  0xe532: 'Repas', 0xf3ef: 'Brocante', 0xf437: 'Spectacle', 0xe683: 'Personnalisé'}
         present = set()
         for n in range(u16(cmap+2)):
             base = cmap + u32(cmap+8+n*8)

@@ -1,14 +1,16 @@
 import 'dart:convert';
 
 import 'domain.dart';
+import 'room_library.dart';
 
-Json eventBackup(List<Json> events) => {
+Json eventBackup(List<Json> events, {List<Json> library = const []}) => {
+  if (library.isNotEmpty) 'roomLibrary': checkedRooms(library),
   'format': 'tableo-backup',
   'version': 1,
   'events': events.map(clone).toList(),
 };
 
-List<Json> readEventBackup(String text) {
+List<Json> readEventBackup(String text, {List<Json>? library}) {
   if (text.length > 128 * 1024 * 1024) {
     throw const FormatException(
       'Sauvegarde trop volumineuse (128 Mo maximum).',
@@ -24,6 +26,10 @@ List<Json> readEventBackup(String text) {
       throw const FormatException('Format de sauvegarde non pris en charge.');
     }
     source = decoded['events'];
+    if (decoded.containsKey('roomLibrary')) {
+      final templates = checkedRooms(decoded['roomLibrary']);
+      library?.addAll(templates);
+    }
   } else {
     source = [decoded]; // Legacy single-event exports.
   }

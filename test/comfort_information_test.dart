@@ -82,7 +82,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Réservations').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('2. Attribuer les groupes aux tables'));
+      await tester.tap(find.text('Attribuer automatiquement'));
       await tester.pumpAndSettle();
       expect(
         find.descendant(

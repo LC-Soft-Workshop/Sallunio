@@ -1,3 +1,5 @@
+import 'plan_gestures.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
@@ -76,7 +78,7 @@ void main() {
           const ValueKey('annotation-resize-decor-true-true'),
         );
         expect(handle, findsNothing);
-        await t.tap(find.byKey(const ValueKey('plan-item-decor')));
+        await tapPlanItem(t, find.byKey(const ValueKey('plan-item-decor')));
         await t.pump(const Duration(milliseconds: 400));
         await t.pumpAndSettle();
         expect(handle, findsOneWidget);
@@ -123,7 +125,12 @@ void main() {
       await t.pumpWidget(Tableo(store: store));
       await t.pumpAndSettle();
       final img = find.byKey(const ValueKey('plan-item-image'));
-      await t.tapAt(t.getBottomRight(img) - const Offset(15, 15));
+      final imageBounds = t.getRect(img);
+      await t.tapAt(
+        imageBounds.bottomRight -
+            Offset(imageBounds.width * .05, imageBounds.height * .05),
+      );
+      await t.pump(const Duration(milliseconds: 350));
       await t.pumpAndSettle();
       expect(layerIndex(t, 'image'), lessThan(layerIndex(t, 'table')));
       await clickTool(t, 'layers');

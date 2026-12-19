@@ -1,4 +1,12 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'keyboard_dialog.dart';
+import 'comfort_profiles.dart';
+import 'door_plan_painter.dart';
+import 'door_signs.dart';
+import 'event_setup.dart';
+import 'event_intent.dart';
+import 'furniture_preparation.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -33,6 +41,11 @@ import 'parcours_snapshot.dart';
 import 'package:flutter/services.dart';
 
 import 'storage.dart';
+import 'room_library.dart';
+import 'room_preview.dart';
+import 'room_3d.dart';
+import 'goal_layout.dart';
+import 'import_safety.dart' show readImportFile;
 import 'exports.dart';
 import 'csv_example.dart';
 import 'csv_delta.dart';
@@ -45,6 +58,17 @@ part 'plan_annotations_ui.dart';
 part 'plan_rotation_ui.dart';
 part 'layout_areas_ui.dart';
 part 'recovery_ui.dart';
+part 'beginner_ui.dart';
+part 'planning_hub.dart';
+part 'rooms_ui.dart';
+part 'goal_ui.dart';
+part 'placement_job.dart';
+part 'placement_review_ui.dart';
+part 'room_inventory_ui.dart';
+part 'plan_variants.dart';
+part 'tool_control.dart';
+part 'layout_help_ui.dart';
+part 'organizer_cards.dart';
 
 Json arrangeProject(Json project) {
   arrangeSelection(project);
@@ -382,13 +406,68 @@ class _TableoState extends State<Tableo> {
     }
   }
 
-  ThemeData appTheme(Brightness brightness) => ThemeData(
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: const Color(0xff176b64),
+  Future<void> changePalette(bool value) async {
+    try {
+      await widget.store.savePalette(value);
+      if (mounted) {
+        setState(() {});
+      }
+    } catch (_) {
+      messenger.currentState?.showSnackBar(
+        const SnackBar(content: Text('Impossible de mémoriser le thème.')),
+      );
+    }
+  }
+
+  ColorScheme logoScheme(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final scheme = ColorScheme.fromSeed(
+      seedColor: dark ? const Color(0xff7183a0) : const Color(0xff214bff),
       brightness: brightness,
-    ),
+    );
+    if (dark) {
+      return scheme.copyWith(
+        surface: const Color(0xff171c26),
+        surfaceContainerLowest: const Color(0xff121620),
+        surfaceContainerLow: const Color(0xff1e2531),
+        surfaceContainer: const Color(0xff242c39),
+        surfaceContainerHigh: const Color(0xff2b3443),
+        surfaceContainerHighest: const Color(0xff323c4c),
+        onSurface: const Color(0xffe2e6ef),
+        onSurfaceVariant: const Color(0xffbbc4d2),
+        outlineVariant: const Color(0xff424d60),
+        primary: const Color(0xffa0bddb),
+        onPrimary: const Color(0xff142638),
+        primaryContainer: const Color(0xff30445c),
+        onPrimaryContainer: const Color(0xffe0ebf9),
+        secondaryContainer: const Color(0xff44425e),
+        onSecondaryContainer: const Color(0xffefecfa),
+        secondary: const Color(0xffbdb8d5),
+      );
+    }
+    return scheme.copyWith(
+      primary: const Color(0xff163fc5),
+      onPrimary: Colors.white,
+      primaryContainer: const Color(0xffd5efff),
+      onPrimaryContainer: const Color(0xff082877),
+      secondaryContainer: const Color(0xffe6dfff),
+      onSecondaryContainer: const Color(0xff341085),
+      secondary: const Color(0xff5925bb),
+      surface: const Color(0xfff8faff),
+    );
+  }
+
+  ThemeData appTheme(Brightness brightness) => ThemeData(
+    colorScheme: widget.store.logoPalette
+        ? logoScheme(brightness)
+        : ColorScheme.fromSeed(
+            seedColor: const Color(0xff176b64),
+            brightness: brightness,
+          ),
     useMaterial3: true,
-    scaffoldBackgroundColor: brightness == Brightness.dark
+    scaffoldBackgroundColor: widget.store.logoPalette
+        ? logoScheme(brightness).surface
+        : brightness == Brightness.dark
         ? const Color(0xff141c19)
         : const Color(0xfff3f5f4),
     inputDecorationTheme: const InputDecorationTheme(
@@ -412,6 +491,7 @@ class _TableoState extends State<Tableo> {
       updateService: widget.updateService,
       linkOpener: widget.linkOpener,
       darkMode: darkMode,
+      onPalette: changePalette,
       onToggleTheme: savingTheme ? null : toggleTheme,
     ),
   );
@@ -424,6 +504,7 @@ class Home extends StatefulWidget {
   final UpdateService? updateService;
   final LinkOpener? linkOpener;
   final bool darkMode;
+  final ValueChanged<bool>? onPalette;
   final VoidCallback? onToggleTheme;
   const Home({
     super.key,
@@ -433,6 +514,7 @@ class Home extends StatefulWidget {
     this.updateService,
     this.linkOpener,
     this.darkMode = false,
+    this.onPalette,
     this.onToggleTheme,
   });
   @override
@@ -441,12 +523,45 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   void refreshMixed(VoidCallback action) => setState(action);
-  Widget themeButton() => IconButton(
-    tooltip: widget.darkMode ? 'Passer au mode clair' : 'Passer au mode sombre',
-    onPressed: widget.onToggleTheme,
-    icon: Icon(
-      widget.darkMode ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-    ),
+  Widget themeButton() => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      PopupMenuButton<bool>(
+        tooltip: 'Choisir les couleurs',
+        icon: const Icon(Icons.palette_outlined),
+        onSelected: widget.onPalette,
+        itemBuilder: (_) => [
+          for (final logo in [false, true])
+            CheckedPopupMenuItem<bool>(
+              value: logo,
+              checked: logo == widget.store.logoPalette,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.circle,
+                    color: logo ? const Color(0xff345cff) : Colors.teal,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text(logo ? 'Sallunio' : 'Classique')),
+                ],
+              ),
+            ),
+        ],
+      ),
+      IconButton(
+        tooltip: widget.darkMode
+            ? 'Passer au mode clair'
+            : 'Passer au mode sombre',
+        onPressed: widget.onToggleTheme,
+        icon: Icon(
+          widget.darkMode
+              ? Icons.dark_mode_outlined
+              : Icons.light_mode_outlined,
+        ),
+      ),
+    ],
   );
 
   Color surfaceFor(Color light, {bool elevated = false}) => widget.darkMode
@@ -466,6 +581,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   bool rectangleLabelDrag = false;
   Offset rectanglePointerOrigin = Offset.zero;
   bool magnetismEnabled = true;
+  bool get snapActive =>
+      magnetismEnabled && !HardwareKeyboard.instance.isAltPressed;
+  double get snapThreshold =>
+      min(.14, 8 / (planScale * transform.value.getMaxScaleOnAxis()));
+  bool toolNamesVisible = false;
+  bool advancedMenuOpen = false;
+  bool preparingFurniture = false;
+  void closeAdvancedTools() {
+    if (advancedMenuOpen) {
+      advancedMenuOpen = false;
+      Navigator.pop(context);
+    }
+  }
+
   final dragSnap = ValueNotifier(const MagneticSnap());
   final toolbarScroll = ScrollController();
   Json? resizeOrigin;
@@ -483,7 +612,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   final transform = TransformationController();
   final cursorPosition = ValueNotifier<Offset?>(null);
   bool showPlaceLabels = false, showLegend = true;
-  bool focusPlan = false;
+  String? hiddenConflictId;
+  bool showSeatSpace = false;
+  bool showDoorSwings = true, showDoorClearance = false;
+  bool focusPlan = false, focusTools = false, focusBarBottom = false;
+  final variantLabels = <(String, String), (String, String)>{};
+  String? variantStamp;
+  String? activePlanLabel;
   bool? countersExpanded;
   double planScale = 1;
   Offset planOrigin = Offset.zero;
@@ -503,6 +638,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Offset? selectionStart, selectionEnd;
   final selectionRectangle = ValueNotifier<Rect?>(null);
   String? reviewStamp;
+  final exportedPlans = <String, int>{};
   _PlanReview? cachedReview;
   _PlanReview planReview() {
     final stamp = jsonEncode(p);
@@ -565,6 +701,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ? !rotationModeActive
         : rotationModeActive && same && !multiple;
     setState(() {
+      if (selected != item['id']) hiddenConflictId = null;
       rotationMode = nextRotation;
       rotationSelectionKey = (group.toList()..sort()).join('|');
       final remove = multiple && group.every(selectedObjects.contains);
@@ -615,13 +752,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 if (origin == null || planReadOnly) return;
                 final delta =
                     planPointer(d.globalPosition, scale) - resizePointerOrigin;
-                resizeZone(
+                dragSnap.value = resizePlanObject(
                   p!,
                   item,
                   origin,
                   delta.dx,
                   delta.dy,
-                  corner,
+                  !left,
+                  !top,
+                  magnetic: snapActive,
+                  threshold: snapThreshold,
                   preserveAspect: HardwareKeyboard.instance.isShiftPressed,
                 );
                 geometryPreview.value++;
@@ -716,6 +856,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     list.setAll(0, widget.store.orderedEvents(list));
     for (final event in list) {
       migrateEventSettings(event);
+      if (widget.store.variantProjects.contains(event['id'])) {
+        await resolveVariant(event);
+      }
     }
     if (list.isEmpty &&
         widget.store.demoOnEmpty &&
@@ -766,14 +909,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await saveSnapshot(clone(p!));
   }
 
-  Future<void> saveSnapshot(Json snapshot) async {
+  Future<void> saveSnapshot(
+    Json snapshot, {
+    Json? prior,
+    String? reason,
+  }) async {
     pendingWrites++;
     setState(() {
       saving = true;
       status = 'Enregistrement…';
     });
     pending = pending
-        .then((_) => widget.store.save(snapshot))
+        .then(
+          (_) => prior != null && reason != null
+              ? widget.store.saveWithHistory(snapshot, prior, reason)
+              : widget.store.save(snapshot),
+        )
         .then((_) {
           unsavedEvents.remove(snapshot['id']);
           if (mounted) {
@@ -823,6 +974,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       'layoutGeneralSettings',
       'arrangementMode',
       'arrangementCorner',
+      'lotoDirection',
+      'arrangementAisle',
     ])
       key: project[key],
   });
@@ -849,13 +1002,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     persist();
   }
 
-  void change(void Function() action) {
+  void change(void Function() action, {String? reason}) {
     if (eventReadOnly) {
       toast('Événement verrouillé : lecture seule.');
       return;
     }
     final before = planReadOnly ? clone(p!) : null;
     checkpoint();
+    final prior = undo.last;
     setState(() {
       action();
       if (before != null && protectedPlan(before) != protectedPlan(p!)) {
@@ -868,7 +1022,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       }
       prunePlacePreferences(p!);
     });
-    persist();
+    if (reason == null &&
+        [
+          'items',
+          'groups',
+          'types',
+        ].any((k) => rows(prior, k).length > rows(p!, k).length)) {
+      reason = 'Avant suppression';
+    }
+    saveSnapshot(
+      clone(p!),
+      prior: reason == null ? null : prior,
+      reason: reason,
+    );
   }
 
   Future<void> openExternalLink(Uri uri) async {
@@ -938,6 +1104,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget versionMenu() => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
+      const Text('Version $appVersionLabel', style: TextStyle(fontSize: 12)),
+      const SizedBox(width: 8),
       if (availableUpdate != null)
         TextButton(
           onPressed: () => updateDetails(availableUpdate!),
@@ -981,10 +1149,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ],
         child: const Padding(
           padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          child: Text(
-            'Version $appVersionLabel',
-            style: TextStyle(fontSize: 12),
-          ),
+          child: Text('Mises à jour', style: TextStyle(fontSize: 12)),
         ),
       ),
     ],
@@ -992,9 +1157,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   void toast(String text, {VoidCallback? details}) {
     final messenger = ScaffoldMessenger.of(context);
+    final aboveTools = focusPlan && focusBarBottom && page == 0;
     messenger.clearSnackBars();
     messenger.showSnackBar(
       SnackBar(
+        behavior: aboveTools ? SnackBarBehavior.floating : null,
+        margin: aboveTools ? const EdgeInsets.fromLTRB(12, 4, 12, 72) : null,
         content: Text(text),
         persist: false,
         duration: const Duration(seconds: 6),
@@ -1006,12 +1174,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
   }
 
-  Future<bool> confirm(String title, String detail) async =>
+  Future<bool> confirm(String title, String detail, {Widget? preview}) async =>
       await showDialog<bool>(
         context: context,
         builder: (c) => KeyboardDialog(
           title: Text(title),
-          content: Text(detail),
+          content: SingleChildScrollView(
+            child: preview == null
+                ? Text(detail)
+                : SizedBox(
+                    width: 480,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [preview, Text(detail)],
+                    ),
+                  ),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c, false),
@@ -1126,6 +1304,58 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
   }
 
+  Widget stageGapSuggestions(
+    TextEditingController controller,
+    ValueChanged<String> onPick,
+  ) {
+    const presets = {
+      'Sans passage': 0.0,
+      'Étroit': 0.9,
+      'Confortable': 1.2,
+      'Élargi': 1.4,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, _) => Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final option in presets.entries)
+                  ChoiceChip(
+                    key: ValueKey('stage-gap-${option.value}'),
+                    showCheckmark: false,
+                    label: Text(
+                      '${option.key} · ${option.value == 0 ? "0" : option.value.toStringAsFixed(2).replaceAll(".", ",")} m',
+                    ),
+                    selected: number(value.text, -1) == option.value,
+                    onSelected: (_) {
+                      final text = option.value == 0
+                          ? '0'
+                          : option.value
+                                .toStringAsFixed(2)
+                                .replaceAll('.', ',');
+                      controller.text = text;
+                      onPick(text);
+                    },
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Repères pour des bouts de table sans chaise. Pour un accès PMR, vérifiez la largeur libre et les manœuvres sur place. 90 cm ne garantissent pas un accès adapté.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<Json?> form(
     String title,
     Json initial,
@@ -1141,8 +1371,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     Widget? extraContent,
     Widget? Function(Json)? contextualContent,
     Set<String> radioChoices = const {},
+    Set<String> advancedFields = const {},
+    bool bookingForm = false,
+    Widget Function(Json)? preferenceSection,
+    Widget? individualSection,
     String Function(Json, String, String)? fieldLabel,
     String? Function(Json)? validate,
+    String cancelLabel = 'Annuler',
+    bool eventWizard = false,
   }) async {
     final controls = {
       for (final k in labels.keys)
@@ -1150,7 +1386,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     };
     final values = {...initial};
     final fieldFocus = {for (final k in labels.keys) k: FocusNode()};
+    final validationMessage = GlobalKey();
     var labelModified = false;
+    var stageChanged = false;
     String? error;
     String? errorField;
     void rejectField(String key, String message, StateSetter update) {
@@ -1158,246 +1396,506 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         error = message;
         errorField = key;
       });
-      fieldFocus[key]?.requestFocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        fieldFocus[key]?.requestFocus();
+        final fieldContext = fieldFocus[key]?.context;
+        if (fieldContext != null) {
+          Scrollable.ensureVisible(
+            fieldContext,
+            duration: const Duration(milliseconds: 200),
+          );
+        }
+      });
     }
 
     final route = DialogRoute<Json>(
       context: context,
       builder: (c) => StatefulBuilder(
-        builder: (c, update) => KeyboardDialog(
-          title: Text(title),
-          content: SizedBox(
-            width: 500,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ...labels.entries
-                      .where((e) => fieldVisible?.call(values, e.key) ?? true)
-                      .map(
-                        (e) => Padding(
-                          padding: const EdgeInsets.only(bottom: 14),
-                          child: radioChoices.contains(e.key)
-                              ? RadioGroup<String>(
-                                  groupValue: values[e.key] as String?,
-                                  onChanged: (value) => update(() {
-                                    final before = {...values};
-                                    values[e.key] = value;
-                                    onChoiceChanged?.call(values, e.key);
-                                    for (final key in controls.keys) {
-                                      if (before[key] != values[key]) {
-                                        controls[key]!.text =
-                                            '${values[key] ?? ''}';
-                                      }
-                                    }
-                                  }),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(e.value),
-                                      Wrap(
-                                        children: [
-                                          for (final value in choices[e.key]!)
-                                            SizedBox(
-                                              width:
-                                                  values[e.key] ==
-                                                      'Emplacement PMR'
-                                                  ? 220
-                                                  : 150,
-                                              child: RadioListTile<String>(
-                                                dense: true,
-                                                contentPadding: EdgeInsets.zero,
-                                                value: value,
-                                                title: Text(value),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                )
-                              : choices.containsKey(e.key)
-                              ? DropdownButtonFormField<String>(
-                                  isExpanded: true,
-                                  initialValue:
-                                      choices[e.key]!.contains(
-                                        '${values[e.key]}',
-                                      )
-                                      ? '${values[e.key]}'
-                                      : choices[e.key]!.first,
-                                  items: choices[e.key]!
-                                      .map(
-                                        (v) => DropdownMenuItem(
-                                          value: v,
-                                          child: Text(
-                                            autoObjectLabel && e.key == 'kind'
-                                                ? objectLabels[v] ?? v
-                                                : choiceLabels[v] ?? v,
-                                          ),
-                                        ),
-                                      )
-                                      .toList(),
-                                  key: ValueKey('${e.key}-${values[e.key]}'),
-                                  onChanged:
-                                      e.key == '_joinGapSides' &&
-                                          values['_joinGapMode'] == 'Hériter'
+        builder: (c, update) {
+          Widget renderField(MapEntry<String, String> e) => Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: e.key == 'doorPmr'
+                ? CheckboxListTile(
+                    key: const ValueKey('door-pmr'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(e.value),
+                    subtitle: const Text(
+                      'Réserver la largeur d’allée PMR devant cette porte, même sans réservation.',
+                    ),
+                    value: values[e.key] == 'Oui',
+                    onChanged: (v) =>
+                        update(() => values[e.key] = v == true ? 'Oui' : 'Non'),
+                  )
+                : e.key == 'stage'
+                ? CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(e.value),
+                    subtitle: const Text(
+                      'Les tables du loto et les sièges du spectacle seront orientés par rapport à cette zone. Elle remplacera la scène précédente.',
+                    ),
+                    value: values['stage'] == 'Oui',
+                    onChanged: (v) => update(() {
+                      stageChanged = true;
+                      values['stage'] = v == true ? 'Oui' : 'Non';
+                      if (autoObjectLabel && v == true) {
+                        values.remove('parcoursPassage');
+                      }
+                    }),
+                  )
+                : radioChoices.contains(e.key)
+                ? RadioGroup<String>(
+                    groupValue: values[e.key] as String?,
+                    onChanged: (value) => update(() {
+                      final before = {...values};
+                      values[e.key] = value;
+                      onChoiceChanged?.call(values, e.key);
+                      for (final key in controls.keys) {
+                        if (before[key] != values[key]) {
+                          controls[key]!.text = '${values[key] ?? ''}';
+                        }
+                      }
+                    }),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(e.value),
+                        if (e.key == '_furnitureKind')
+                          Text(switch (values[e.key]) {
+                            'Chaise' => 'Pour un spectacle ou une conférence, ajoutez une chaise par spectateur. Pour un loto ou un repas, les places sont déjà comprises dans la table.',
+                            'Banc' => 'Pour un concert ou un spectacle, indiquez combien de spectateurs peuvent s’asseoir sur chaque banc. Pour un repas sur des bancs, choisissez Table puis Assises dans les réglages avancés.',
+                            'Chaise enfant' => 'Pour un repas en famille, indiquez le nombre de chaises enfant disponibles. Précisez ensuite le besoin dans chaque réservation.',
+                            'Emplacement PMR' => 'Pour un loto, un repas ou un spectacle, placez sur le plan l’espace réservé à une personne en fauteuil roulant.',
+                            'Autre mobilier' => 'Pour un marché de Noël ou une exposition, ajoutez par exemple une grille ou un présentoir. Ce mobilier ne crée aucune place assise.',
+                            _ when values['usage'] == furnitureUses.first => 'Les places sont incluses dans chaque table de loto ou de repas. Indiquez le nombre de places par table, sans ajouter de chaises ni de bancs.',
+                            _ when values['usage'] == furnitureUses[1] => 'Pour une brocante ou un marché de Noël, choisissez Table pour les stands des exposants. Les réservations peuvent se faire par table ou au mètre linéaire.',
+                            _ => 'Pour un buffet ou un accueil, utilisez une table de service sans places assises.',
+                          }, style: Theme.of(c).textTheme.bodySmall),
+                        Wrap(
+                          children: [
+                            for (final value in choices[e.key]!)
+                              SizedBox(
+                                width: e.key == '_furnitureKind' ? 236 : 150,
+                                child: RadioListTile<String>(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  value: value,
+                                  title: Text(value),
+                                  subtitle: e.key != '_furnitureKind'
                                       ? null
-                                      : (v) => update(() {
-                                          values[e.key] = v;
-                                          if (autoObjectLabel &&
-                                              e.key == 'kind' &&
-                                              !labelModified) {
-                                            controls['label']!.text =
-                                                objectLabels[v] ?? v!;
-                                            values['label'] =
-                                                controls['label']!.text;
-                                          }
-                                          onChoiceChanged?.call(values, e.key);
+                                      : Text(switch (value) {
+                                          'Table' => 'Repas, loto, brocante ou marché de Noël',
+                                          'Chaise' => 'Spectacle ou conférence · une personne',
+                                          'Banc' => 'Concert ou spectacle · plusieurs personnes',
+                                          'Chaise enfant' =>
+                                            'Repas · sur réservation',
+                                          'Emplacement PMR' =>
+                                            'Tout événement · fauteuil roulant',
+                                          _ => 'Marché ou exposition · grille, présentoir…',
                                         }),
-                                  decoration: InputDecoration(
-                                    labelText:
-                                        fieldLabel?.call(
-                                          values,
-                                          e.key,
-                                          e.value,
-                                        ) ??
-                                        e.value,
-                                  ),
-                                )
-                              : TextField(
-                                  controller: controls[e.key],
-                                  focusNode: fieldFocus[e.key],
-                                  enabled:
-                                      e.key != '_joinGapM' ||
-                                      values['_joinGapMode'] != 'Hériter',
-                                  maxLines:
-                                      e.key == 'note' ||
-                                          multiline.contains(e.key)
-                                      ? 3
-                                      : 1,
-                                  maxLength: e.key == 'note' ? 1000 : null,
-                                  onChanged: (text) {
-                                    values[e.key] = text;
-                                    if (autoObjectLabel && e.key == 'label') {
-                                      labelModified = true;
-                                    }
-                                  },
-                                  decoration: InputDecoration(
-                                    errorText: errorField == e.key
-                                        ? error
-                                        : null,
-                                    labelText:
-                                        fieldLabel?.call(
-                                          values,
-                                          e.key,
-                                          e.value,
-                                        ) ??
-                                        e.value,
-                                    helperText: e.key == '_joinGapM'
-                                        ? '0,60 m = 60 cm'
-                                        : null,
-                                  ),
                                 ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  )
+                : choices.containsKey(e.key)
+                ? DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: choices[e.key]!.contains('${values[e.key]}')
+                        ? '${values[e.key]}'
+                        : choices[e.key]!.first,
+                    items: choices[e.key]!
+                        .map(
+                          (v) => DropdownMenuItem(
+                            value: v,
+                            child: Text(
+                              autoObjectLabel && e.key == 'kind'
+                                  ? objectLabels[v] ?? v
+                                  : choiceLabels[v] ?? v,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    key: ValueKey('${e.key}-${values[e.key]}'),
+                    onChanged:
+                        e.key == '_joinGapSides' &&
+                            values['_joinGapMode'] == 'Hériter'
+                        ? null
+                        : (v) => update(() {
+                            values[e.key] = v;
+                            if (autoObjectLabel && e.key == 'kind') {
+                              values.remove('doorSign');
+                              values.remove('parcoursPassage');
+                              values['stage'] = 'Non';
+                              values['_zoneAmendable'] = 'Non';
+                              values['zoneColor'] = v == 'obstacle'
+                                  ? 'Gris'
+                                  : 'Bleu';
+                              values['zoneFill'] = 'Plein';
+                              stageChanged = false;
+                            }
+                            if (autoObjectLabel &&
+                                e.key == '_zoneAmendable' &&
+                                v == 'Oui') {
+                              values.remove('parcoursPassage');
+                            }
+                            if (autoObjectLabel &&
+                                e.key == 'kind' &&
+                                !labelModified) {
+                              controls['label']!.text = objectLabels[v] ?? v!;
+                              values['label'] = controls['label']!.text;
+                            }
+                            onChoiceChanged?.call(values, e.key);
+                          }),
+                    decoration: InputDecoration(
+                      labelText:
+                          fieldLabel?.call(values, e.key, e.value) ?? e.value,
+                    ),
+                  )
+                : TextField(
+                    controller: controls[e.key],
+                    focusNode: fieldFocus[e.key],
+                    enabled:
+                        e.key != '_joinGapM' ||
+                        values['_joinGapMode'] != 'Hériter',
+                    maxLines: e.key == 'note' || multiline.contains(e.key)
+                        ? 3
+                        : 1,
+                    maxLength: e.key == 'note' ? 1000 : null,
+                    onChanged: (text) {
+                      if (e.key == 'quantity' &&
+                          controls.containsKey('limit') &&
+                          controls['limit']!.text == '${values['quantity']}') {
+                        controls['limit']!.text = text;
+                        values['limit'] = text;
+                      }
+                      values[e.key] = text;
+                      if (e.key.startsWith('_mobility')) update(() {});
+                      if (autoObjectLabel && e.key == 'label') {
+                        labelModified = true;
+                        if (labels.containsKey('stage') &&
+                            !stageChanged &&
+                            preferredStage(p!) == null) {
+                          final next = stageName(text) ? 'Oui' : 'Non';
+                          if (values['stage'] != next) {
+                            update(() => values['stage'] = next);
+                          }
+                        }
+                      }
+                    },
+                    decoration: InputDecoration(
+                      errorText: errorField == e.key ? error : null,
+                      labelText: e.key == 'label' && values['kind'] == 'door'
+                          ? 'Texte de l’écriteau'
+                          : fieldLabel?.call(values, e.key, e.value) ?? e.value,
+                      helperText: e.key == '_mobilityCompanions'
+                          ? 'Accompagnants compris dans le nombre de personnes.'
+                          : e.key == '_joinGapM'
+                          ? '0,60 m = 60 cm'
+                          : null,
+                    ),
+                  ),
+          );
+          return KeyboardDialog(
+            title: eventWizard ? eventWizardTitle(title) : Text(title),
+            content: SizedBox(
+              width: eventWizard ? eventWizardWidth : 500,
+              height: eventWizard ? wizardPageHeight : null,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (autoObjectLabel && values['kind'] == 'zone') ...[
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'À quoi servira cette zone ?',
+                          style: TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ),
-                  ?extraContent,
-                  ?contextualContent?.call(values),
-                  if (error != null && errorField == null)
-                    Text(error!, style: const TextStyle(color: Colors.red)),
-                ],
+                      const SizedBox(height: 8),
+                      _PlanChoices(
+                        {for (final key in _zoneTemplates.keys) key: key},
+                        values['stage'] == 'Oui'
+                            ? 'Scène'
+                            : values['_zoneAmendable'] == 'Oui'
+                            ? 'Zone aménageable'
+                            : values['parcoursPassage'] == 'Oui'
+                            ? 'Allée'
+                            : 'Zone réservée',
+                        (name) => update(() {
+                          stageChanged = true;
+                          values['stage'] = name == 'Scène' ? 'Oui' : 'Non';
+                          values['_zoneAmendable'] = name == 'Zone aménageable'
+                              ? 'Oui'
+                              : 'Non';
+                          values['zoneColor'] = _zoneTemplates[name]!.$1;
+                          values['zoneFill'] = name == 'Allée'
+                              ? 'Hachures'
+                              : 'Plein';
+                          values['parcoursPassage'] = name == 'Allée'
+                              ? 'Oui'
+                              : 'Non';
+                          if (!labelModified) {
+                            controls['label']!.text = values['label'] = name;
+                          }
+                        }),
+                        zone: true,
+                      ),
+                      const SizedBox(height: 18),
+                    ],
+                    for (final e in labels.entries)
+                      if (!advancedFields.contains(e.key) &&
+                          (fieldVisible?.call(values, e.key) ?? true)) ...[
+                        if (bookingForm &&
+                            (e.key == 'name' || e.key == 'childChairs'))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  e.key == 'name'
+                                      ? Icons.groups_outlined
+                                      : Icons.accessible,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    e.key == 'name'
+                                        ? 'Informations principales'
+                                        : 'Besoins particuliers',
+                                    style: Theme.of(c).textTheme.titleMedium,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (e.key == 'label' && values['kind'] == 'door')
+                          DoorSignPicker(
+                            item: values,
+                            onChanged: (id, label) => update(() {
+                              values['doorSign'] = id;
+                              if (label != null) {
+                                controls['label']!.text = label;
+                                values['label'] = label;
+                                labelModified = true;
+                              }
+                            }),
+                          ),
+                        renderField(e),
+                        if (e.key == 'stageGap')
+                          stageGapSuggestions(
+                            controls[e.key]!,
+                            (text) => update(() {
+                              values[e.key] = text;
+                              if (errorField == e.key) {
+                                errorField = null;
+                                error = null;
+                              }
+                            }),
+                          ),
+                      ],
+                    ?preferenceSection?.call(values),
+                    if (labels.keys.any(
+                      (key) =>
+                          advancedFields.contains(key) &&
+                          (fieldVisible?.call(values, key) ?? true),
+                    ))
+                      ExpansionTile(
+                        key: ValueKey(
+                          'form-advanced-${errorField != null && advancedFields.contains(errorField)}',
+                        ),
+                        initiallyExpanded:
+                            errorField != null &&
+                            advancedFields.contains(errorField),
+                        title: Text(
+                          bookingForm
+                              ? 'Détails facultatifs'
+                              : 'Réglages avancés',
+                        ),
+                        subtitle: values['_furnitureKind'] == 'Table'
+                            ? Text(
+                                values['usage'] == furnitureUses.first
+                                    ? "${values['seating']} · ${values['sides']} · Forme, usage et provenance"
+                                    : "${values['usage']} · Forme, usage et provenance",
+                              )
+                            : bookingForm
+                            ? Text(
+                                labels.containsKey('meal') &&
+                                        values['bookingKind'] !=
+                                            assignmentModes[1]
+                                    ? 'Repas, allergies, notes et participants'
+                                    : 'Notes et participants',
+                              )
+                            : null,
+                        children: [
+                          ...labels.entries
+                              .where(
+                                (e) =>
+                                    advancedFields.contains(e.key) &&
+                                    (fieldVisible?.call(values, e.key) ?? true),
+                              )
+                              .map(renderField),
+                          ?individualSection,
+                        ],
+                      ),
+                    ?extraContent,
+                    ?contextualContent?.call(values),
+                    if (error != null && errorField == null)
+                      Text(
+                        error!,
+                        key: validationMessage,
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(c),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              onPressed: () {
-                error = null;
-                errorField = null;
-                for (final k in labels.keys) {
-                  if (!choices.containsKey(k)) {
-                    values[k] = controls[k]!.text.trim();
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: Text(cancelLabel),
+              ),
+              FilledButton(
+                style: eventWizard ? wizardNextStyle(c) : null,
+                onPressed: () {
+                  error = null;
+                  errorField = null;
+                  for (final k in labels.keys) {
+                    if (!choices.containsKey(k)) {
+                      values[k] = controls[k]!.text.trim();
+                    }
                   }
-                }
-                for (final k in choices.keys) {
-                  values[k] ??= choices[k]!.first;
-                }
-                for (final k in numeric) {
-                  final v = double.tryParse(
-                    '${values[k]}'.replaceAll(',', '.'),
-                  );
-                  if (k == '_joinGapM' && values['_joinGapMode'] == 'Hériter') {
-                    continue;
+                  for (final k in choices.keys) {
+                    values[k] ??= choices[k]!.first;
                   }
-                  if (v == null ||
-                      !v.isFinite ||
-                      (k == 'angle'
-                          ? v < -360
-                          : [
-                              '_joinGapM',
-                              'x',
-                              'y',
-                              'offset',
-                              'leftAngle',
-                              'rightAngle',
-                              'fanClearanceAngle',
-                            ].contains(k)
-                          ? v < 0
-                          : v <= 0) ||
-                      v >
-                          (k == '_joinGapM'
-                              ? 2
-                              : k == 'angle'
-                              ? 360
-                              : 200)) {
-                    rejectField(
-                      k,
-                      k == '_joinGapM'
-                          ? 'Espacement de jonction : nombre de 0 à 2 m.'
-                          : k == 'angle'
-                          ? 'Angle : nombre de −360 à 360 degrés.'
-                          : '${labels[k]} : nombre valide dans les limites indiquées (200 maximum).',
-                      update,
+                  if (values['_furnitureKind'] == 'Table' &&
+                      ['cercle', 'carré'].contains(values['shape'])) {
+                    values['h'] = values['w'];
+                  }
+                  for (final k in numeric) {
+                    if (k == 'obstacleHeight' && values['kind'] != 'obstacle') {
+                      continue;
+                    }
+                    if (k == 'stageGap' &&
+                        (values['kind'] != 'zone' ||
+                            values['stage'] != 'Oui')) {
+                      values.remove(k);
+                      continue;
+                    }
+                    if (k == 'baseZ' && !hasPlanStyle(values)) continue;
+                    if (k == 'zoneHeight' && values['kind'] != 'zone') continue;
+                    final v = double.tryParse(
+                      '${values[k]}'.replaceAll(',', '.'),
                     );
+                    if (k == '_joinGapM' &&
+                        values['_joinGapMode'] == 'Hériter') {
+                      continue;
+                    }
+                    if (v == null ||
+                        !v.isFinite ||
+                        (k == 'angle'
+                            ? v < -360
+                            : [
+                                '_joinGapM',
+                                'stageGap',
+                                'baseZ',
+                                'zoneHeight',
+                                'x',
+                                'y',
+                                'offset',
+                                'leftAngle',
+                                'rightAngle',
+                                'fanClearanceAngle',
+                                '_preparationMetres',
+                              ].contains(k)
+                            ? v < 0
+                            : v <= 0) ||
+                        v >
+                            (k == '_joinGapM'
+                                ? 2
+                                : k == '_preparationMetres'
+                                ? 10000
+                                : k == 'angle'
+                                ? 360
+                                : 200)) {
+                      rejectField(
+                        k,
+                        k == '_joinGapM'
+                            ? 'Espacement de jonction : nombre de 0 à 2 m.'
+                            : k == 'obstacleHeight'
+                            ? 'Saisissez une hauteur supérieure à 0 et jusqu’à 200 m.'
+                            : k == 'stageGap'
+                            ? 'Saisissez un passage de 0 à 200 m.'
+                            : k == 'zoneHeight' || k == 'baseZ'
+                            ? 'Saisissez une hauteur de 0 à 200 m.'
+                            : k == 'angle'
+                            ? 'Angle : nombre de −360 à 360 degrés.'
+                            : k == '_preparationMetres'
+                            ? 'Métrage : nombre de 0 à 10000 m.'
+                            : '${labels[k]} : nombre valide dans les limites indiquées (200 maximum).',
+                        update,
+                      );
+                      return;
+                    }
+                    values[k] = v;
+                  }
+                  for (final k in integer) {
+                    final mobility = k.startsWith('_mobility');
+                    final v = mobility && values[k] == ''
+                        ? 0
+                        : int.tryParse('${values[k]}');
+                    if (v == null ||
+                        v <
+                            (mobility ||
+                                    [
+                                      'capacity',
+                                      'childChairs',
+                                      '_preparationPeople',
+                                      '_preparationStands',
+                                    ].contains(k)
+                                ? 0
+                                : 1) ||
+                        v > (k == 'capacity' ? 100 : 10000)) {
+                      rejectField(
+                        k,
+                        k == 'capacity'
+                            ? 'Capacité : entier de 0 à 100 (0 = table de service).'
+                            : mobility || k.startsWith('_preparation')
+                            ? '${labels[k]} : entier de 0 à 10000.'
+                            : '${labels[k]} : entier de 1 à 10000.',
+                        update,
+                      );
+                      return;
+                    }
+                    values[k] = v;
+                  }
+                  if (labels.containsKey('name') &&
+                      '${values['name']}'.isEmpty) {
+                    rejectField('name', 'Un nom est nécessaire.', update);
                     return;
                   }
-                  values[k] = v;
-                }
-                for (final k in integer) {
-                  final v = int.tryParse('${values[k]}');
-                  if (v == null ||
-                      v < (['capacity', 'childChairs'].contains(k) ? 0 : 1) ||
-                      v > (k == 'capacity' ? 100 : 10000)) {
-                    rejectField(
-                      k,
-                      k == 'capacity'
-                          ? 'Capacité : entier de 0 à 100 (0 = table de service).'
-                          : '${labels[k]} : entier de 1 à 10000.',
-                      update,
-                    );
+                  final validationError = validate?.call(values);
+                  if (validationError != null) {
+                    update(() => error = validationError);
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      final target = validationMessage.currentContext;
+                      if (target != null) Scrollable.ensureVisible(target);
+                    });
                     return;
                   }
-                  values[k] = v;
-                }
-                if (labels.containsKey('name') && '${values['name']}'.isEmpty) {
-                  rejectField('name', 'Un nom est nécessaire.', update);
-                  return;
-                }
-                final validationError = validate?.call(values);
-                if (validationError != null) {
-                  update(() => error = validationError);
-                  return;
-                }
-                Navigator.pop(c, values);
-              },
-              child: const Text('Enregistrer'),
-            ),
-          ],
-        ),
+                  Navigator.pop(c, values);
+                },
+                child: const Text('Enregistrer'),
+              ),
+            ],
+          );
+        },
       ),
     );
     try {
@@ -1413,67 +1911,39 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
-  Future<Json?> roomForm(Json initial, String title) => form(
-    title,
-    {
-      for (final entry in initial.entries)
-        if (!['activity', 'mealService', 'defaultSides'].contains(entry.key))
-          entry.key: entry.value,
-    },
-    {
-      'name': 'Nom de la salle',
-      'alias': 'Alias',
-      'address': 'Adresse',
-      'width': 'Largeur (m)',
-      'height': 'Profondeur (m)',
-      'polygon': 'Contour optionnel : 0,0;12,0;12,6;8,6;8,9;0,9',
-    },
-    numeric: {'width', 'height'},
-  );
-
-  Future<Json?> eventSettingsForm(Json event) => form(
-    'Nouvel événement',
-    {
-      'name': event['name'],
-      'activity': eventActivity(event),
-      'mealService': mealsEnabled(event) ? 'Oui' : 'Non',
-      'defaultSides': eventSeatingSides(event),
-      'assignmentMode': eventAssignmentMode(event),
-      'standUnit': event['standUnit'] ?? standUnits.first,
-      'seatingAssignment': event['seatingAssignment'] ?? 'Attribué',
-    },
-    {
-      'name': 'Nom de l’événement',
-      'activity': 'Activité',
-      'mealService': 'Prévoir des repas',
-      'defaultSides': 'Côtés assis par défaut',
-      'assignmentMode': 'Attribution principale',
-      'standUnit': 'Unité des stands',
-      'seatingAssignment': 'Placement des personnes',
-    },
-    choices: {
-      'activity': roomActivities,
-      'mealService': ['Oui', 'Non'],
-      'defaultSides': seatingModes,
-      'assignmentMode': assignmentModes,
-      'standUnit': standUnits,
-      'seatingAssignment': ['Attribué', 'Libre'],
-    },
-    onChoiceChanged: (values, key) {
-      if (key == 'activity') {
-        values['assignmentMode'] =
-            ['Marché de Noël', 'Brocante'].contains(values['activity'])
-            ? assignmentModes[1]
-            : assignmentModes.first;
-        values['mealService'] = activityDefaults(
-          values['activity'],
-        )['mealService'];
-        values['defaultSides'] = activityDefaults(
-          values['activity'],
-        )['defaultSides'];
-      }
-    },
-  );
+  Future<Json?> roomForm(Json initial, String title, {bool creating = false}) =>
+      form(
+        title,
+        {
+          for (final entry in initial.entries)
+            if (![
+              'activity',
+              'mealService',
+              'defaultSides',
+            ].contains(entry.key))
+              entry.key: entry.value,
+        },
+        {
+          'name': 'Nom de la salle',
+          'alias': 'Alias',
+          'address': 'Adresse',
+          'width': 'Largeur (m)',
+          'height': 'Profondeur (m)',
+          'polygon': 'Contour optionnel : 0,0;12,0;12,6;8,6;8,9;0,9',
+        },
+        eventWizard: creating,
+        cancelLabel: creating ? 'Précédent' : 'Annuler',
+        validate: (room) {
+          try {
+            roomPolygon(room);
+            return null;
+          } catch (e) {
+            return operationError(e);
+          }
+        },
+        advancedFields: {'alias', 'address', 'polygon'},
+        numeric: {'width', 'height'},
+      );
 
   Future<void> comfortEdit(Json event) async {
     if (event['eventLocked'] == true || event['planLocked'] == true) {
@@ -1488,8 +1958,153 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         key: TextEditingController(text: '${initial[key]}'),
     };
     var prefer = initial['preferMainAisles'] == 'Oui';
+    var shared = initial['sharedClearance'] == true;
+    var compactWall = initial['compactChairWall'] == true;
+    String exampleGap(int wheelchairs) {
+      double value(String key) => number(controls[key]!.text);
+      final total =
+          wheelchairs * value('pmrDepth') +
+          (2 - wheelchairs) * value('seatDepth') +
+          (wheelchairs == 0
+              ? value('sharedGap')
+              : max(value('sharedGap'), value('sharedPmrGap')));
+      return '${total.toStringAsFixed(2).replaceAll('.', ',')} m';
+    }
+
+    final seatedTables = usesSeatedTables(event);
+    final stage = preferredStage(event);
+    final passage = TextEditingController(
+      text: '${stage == null ? 0 : stagePassage(stage)}',
+    );
+    double? savedPassage;
+    final relevant = {
+      for (final key in [...comfortFieldLabels.keys, 'stageGap'])
+        if (relevantComfortField(event, key)) key,
+    };
+    var showAll = false;
     String? error;
     Json? accepted;
+    bool visible(String key) {
+      if (stage == null &&
+          const {'stageGap', 'sceneGap', 'fanSideGap'}.contains(key)) {
+        return false;
+      }
+      return showAll || relevant.contains(key);
+    }
+
+    final profiles = <String, Json>{
+      for (final name in comfortProfileNames) name: comfortPreset(event, name),
+    };
+    bool matches(Json preset) =>
+        (!seatedTables ||
+            shared == preset['sharedClearance'] && !compactWall) &&
+        controls.keys
+            .where(visible)
+            .every(
+              (key) => number(controls[key]!.text, -1) == number(preset[key]),
+            );
+    var profile =
+        profiles.keys.where((name) => matches(profiles[name]!)).firstOrNull ??
+        'Personnalisé';
+    void manual() {
+      profile = 'Personnalisé';
+      error = null;
+    }
+
+    void applyProfile(String name) {
+      final preset = profiles[name]!;
+      for (final key in controls.keys.where(visible)) {
+        controls[key]!.text = '${preset[key]}';
+      }
+      if (showAll || seatedTables) {
+        shared = preset['sharedClearance'] == true;
+        compactWall = false;
+      }
+      profile = name;
+      error = null;
+    }
+
+    String metres(String key) {
+      final text = key == 'stageGap' ? passage.text : controls[key]!.text;
+      final n = number(text, -1);
+      return n.isFinite && n >= 0
+          ? '${n.toStringAsFixed(2).replaceAll(".", ",")} m'
+          : 'à vérifier';
+    }
+
+    final doors = rows(
+      event,
+      'items',
+    ).where((i) => i['kind'] == 'door').toList();
+    String summary(IconData icon) => switch (icon) {
+      Icons.theater_comedy_outlined => [
+        if (visible('stageGap')) 'Tables · ${metres("stageGap")}',
+        if (visible('sceneGap')) 'Sièges · ${metres("sceneGap")}',
+      ].join('   '),
+      Icons.table_restaurant_outlined =>
+        'Par personne · ${metres("seatWidth")}   ${shared ? "Dégagement partagé" : "Avec allée"}',
+      Icons.chair_alt_outlined => 'Entre les rangées · ${metres("rowGap")}',
+      Icons.storefront_outlined => 'Dos à dos · ${metres("exhibitorGap")}',
+      Icons.accessible_outlined =>
+        'Allée · ${metres("aisleWidth")}   PMR · ${metres("pmrAisleWidth")}',
+      Icons.door_front_door_outlined =>
+        '${doors.length} porte(s) · ${doors.where((d) => d["doorPmr"] == "Oui").length} accès PMR',
+      _ => '${metres("childChairWidth")} × ${metres("childChairDepth")}',
+    };
+
+    Widget section(
+      String name,
+      IconData icon,
+      List<Widget> children, {
+      bool open = false,
+    }) => ExpansionTile(
+      key: ValueKey('comfort-section-$name'),
+      leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
+      title: Text(name, style: Theme.of(context).textTheme.titleMedium),
+      subtitle: Text(
+        summary(icon),
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 6),
+      childrenPadding: const EdgeInsets.fromLTRB(6, 8, 6, 6),
+      initiallyExpanded: open,
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+    Widget distance(String key, StateSetter update) {
+      final label = switch (key) {
+        'stageGap' => 'Passage devant la scène (m, 0 = contact possible)',
+        'sceneGap' =>
+          'Distance entre la scène et la première rangée de sièges (m)',
+        'fanSideGap' => 'Recul supplémentaire en éventail (m)',
+        'tableGap' when shared => 'Écart hors dégagement partagé (m)',
+        _ => comfortFieldLabels[key]!,
+      };
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: TextField(
+          key: ValueKey('comfort-$key'),
+          controller: key == 'stageGap' ? passage : controls[key],
+          onChanged: (_) => update(manual),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            labelText: label,
+            helperMaxLines: 3,
+            helperText: switch (key) {
+              'aisleWidth' => 'Ce passage reste libre autour des zones comme le bar et les sanitaires, après les assises.',
+              'stageGap' => 'Pour les tables. Le contact reste soumis aux règles de confort.',
+              'fanSideGap' => 'Uniquement pour les blocs de sièges inclinés.',
+              'exhibitorGap' =>
+                'Espace des exposants, en plus de l’allée visiteurs.',
+              'childChairWidth' =>
+                'Pour les nouveaux modèles de chaises enfant.',
+              _ => null,
+            },
+          ),
+        ),
+      );
+    }
+
     final route = DialogRoute<void>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -1497,95 +2112,243 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           title: Text('Confort de ${event['name']}'),
           content: SizedBox(
             width: 600,
-            child: SingleChildScrollView(
+            height: wizardPageHeight,
+            child: WizardScroll(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Réglages propres à cet événement • ${eventActivity(event)}${mealsEnabled(event) ? ' avec repas' : ' sans repas'}. Toutes les distances sont en mètres.',
+                    '${activityLabel(selectedEventType(event))} · Distances en mètres',
                   ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Une allée est mesurée libre d’assises. L’écart entre deux tables n’est compté qu’une fois, bord à bord. Hors jonctions, la disposition conserve au moins les deux profondeurs d’assise plus l’allée libre. Avec PMR, elle utilise la largeur d’allée PMR.',
-                  ),
-                  TextButton.icon(
-                    key: const ValueKey('comfort-recommended'),
-                    icon: const Icon(Icons.auto_awesome_outlined),
-                    label: const Text('Proposer des valeurs confortables'),
-                    onPressed: () => update(() {
-                      final proposed = comfortableDefaults(event);
-                      for (final key in controls.keys) {
-                        controls[key]!.text = '${proposed[key]}';
-                      }
-                      prefer = true;
-                      error = null;
-                    }),
-                  ),
-                  const Text(
-                    'Repères proposés : 60 à 65 cm par personne ; 90 cm pour une place PMR, avec 1,30 m de profondeur ; 1,20 m d’allée courante et 1,50 m avec PMR. Pour un repas, 2,40 m entre tables laisse deux assises de 60 cm et une allée de 1,20 m. Ajuster aux fauteuils, au service et à la fréquentation.',
-                  ),
-                  const SizedBox(height: 12),
-                  for (final entry in comfortFieldLabels.entries)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: TextField(
-                        key: ValueKey('comfort-${entry.key}'),
-                        controller: controls[entry.key],
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final name in comfortProfileNames)
+                        ChoiceChip(
+                          key: ValueKey(
+                            name == 'Standard'
+                                ? 'comfort-recommended'
+                                : 'comfort-$name',
+                          ),
+                          label: Text(name),
+                          selected: profile == name,
+                          onSelected: (_) => update(() => applyProfile(name)),
                         ),
-                        decoration: InputDecoration(
-                          labelText: entry.value,
-                          helperText:
-                              [
-                                'childChairWidth',
-                                'childChairDepth',
-                              ].contains(entry.key)
-                              ? 'Dimensions proposées pour les nouveaux modèles de chaises enfant. Adapter au mobilier réel ; les écarts entre sièges et entre rangées restent applicables.'
-                              : entry.key == 'fanSideGap'
-                              ? 'Éventail uniquement : recul ajouté aux sièges inclinés, avec une limite oblique près des coins de la scène. Le bloc central conserve sa propre distance.'
-                              : entry.key == 'sceneGap'
-                              ? 'Distance entre le bord de scène et les premiers sièges ; le bloc central ne dépend pas des angles de l’éventail.'
-                              : entry.key == 'exhibitorGap'
-                              ? 'Réserve privée pour les deux rangées d’exposants, indépendante de l’allée visiteurs.'
-                              : entry.key == 'parcoursWallGap'
-                              ? 'Derrière une rangée simple ; l’appui autorisé reste réservé aux bords de connexion.'
-                              : null,
+                      if (profile == 'Personnalisé')
+                        const Chip(label: Text('Personnalisé')),
+                    ],
+                  ),
+                  Text(switch (profile) {
+                    'Compact' =>
+                      seatedTables || showAll
+                          ? 'Dégagement partagé entre tables, uniquement si personne ne circule entre les rangées.'
+                          : 'Espacements réduits entre les rangées ou les stands.',
+                    'Spacieux' =>
+                      'Plus de place entre les rangées et dans les allées.',
+                    'Standard' => 'Distances proposées pour cet événement.',
+                    _ =>
+                      'Ajustez les valeurs ci-dessous ou choisissez un profil.',
+                  }, style: Theme.of(c).textTheme.bodySmall),
+                  if (stage != null)
+                    section(
+                      stage['label'] == 'Scène'
+                          ? 'Scène'
+                          : 'Scène · ${stage['label']}',
+                      Icons.theater_comedy_outlined,
+                      [
+                        for (final key in [
+                          'stageGap',
+                          'sceneGap',
+                          'fanSideGap',
+                        ])
+                          if (visible(key)) ...[
+                            distance(key, update),
+                            if (key == 'stageGap')
+                              stageGapSuggestions(
+                                passage,
+                                (_) => update(manual),
+                              ),
+                          ],
+                      ],
+                      open: true,
+                    ),
+                  if (showAll || seatedTables)
+                    section(
+                      'Tables et assises',
+                      Icons.table_restaurant_outlined,
+                      [
+                        SwitchListTile(
+                          key: const ValueKey('comfort-shared-clearance'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Dégagement partagé entre tables'),
+                          subtitle: Text(
+                            shared
+                                ? 'Les personnes se lèvent ou manœuvrent à tour de rôle. Réservez les allées de circulation séparément sur le plan.'
+                                : 'Un passage libre est prévu derrière les assises. Activez cette option uniquement entre rangées sans circulation.',
+                          ),
+                          value: shared,
+                          onChanged: (v) => update(() {
+                            shared = v;
+                            manual();
+                          }),
                         ),
+                        if (shared && (showAll || seatedTables)) ...[
+                          const Text(
+                            'Indiquez le dégagement total nécessaire à la personne qui a besoin du plus de place. Il est compté une seule fois. Vérifiez la manœuvre sur place.',
+                          ),
+                          const SizedBox(height: 12),
+                          for (final key in ['sharedGap', 'sharedPmrGap'])
+                            distance(key, update),
+                          Text(
+                            'Écart entre bords de tables\nDeux chaises · ${exampleGap(0)}\nFauteuil et chaise · ${exampleGap(1)}\nDeux fauteuils · ${exampleGap(2)}',
+                            style: Theme.of(c).textTheme.titleSmall,
+                          ),
+                        ],
+                        ComfortSketch(
+                          seat: number(controls['seatDepth']!.text),
+                          gap: shared
+                              ? number(controls['sharedGap']!.text)
+                              : number(controls['aisleWidth']!.text),
+                          shared: shared,
+                        ),
+
+                        const SizedBox(height: 12),
+                        for (final key in [
+                          'seatWidth',
+                          'seatDepth',
+                          'tableGap',
+                        ])
+                          distance(key, update),
+                        const Divider(),
+                        Text(
+                          'Murs et limites',
+                          style: Theme.of(c).textTheme.titleSmall,
+                        ),
+                        distance('wallGap', update),
+                        SwitchListTile(
+                          key: const ValueKey('comfort-compact-wall'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Sans allée derrière les chaises côté mur',
+                          ),
+                          subtitle: const Text(
+                            'En disposition standard, le recul de la table correspond à la profondeur de la chaise plus son dégagement. Les places PMR gardent leur passage.',
+                          ),
+                          value: compactWall,
+                          onChanged: (v) => update(() {
+                            compactWall = v;
+                            manual();
+                          }),
+                        ),
+                        if (compactWall) distance('wallChairClearance', update),
+                      ],
+                      open: stage == null,
+                    ),
+                  if (visible('chairGap') || visible('benchSeatWidth'))
+                    section(
+                      'Rangées de chaises et bancs',
+                      Icons.chair_alt_outlined,
+                      [
+                        for (final key in [
+                          'chairGap',
+                          'rowGap',
+                          'benchSeatWidth',
+                        ])
+                          if (visible(key)) distance(key, update),
+                      ],
+                      open: !seatedTables && stage == null,
+                    ),
+                  if (visible('exhibitorGap'))
+                    section('Stands et exposants', Icons.storefront_outlined, [
+                      for (final key in ['exhibitorGap', 'parcoursWallGap'])
+                        distance(key, update),
+                    ], open: !seatedTables && stage == null),
+                  section(
+                    'Allées et accessibilité',
+                    Icons.accessible_outlined,
+                    [
+                      for (final key in [
+                        'aisleWidth',
+                        'pmrAisleWidth',
+                        'pmrSeatWidth',
+                        'pmrDepth',
+                      ])
+                        distance(key, update),
+                      CheckboxListTile(
+                        key: const ValueKey('comfort-main-aisles'),
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Privilégier les places PMR près des allées principales',
+                        ),
+                        value: prefer,
+                        onChanged: (v) => update(() {
+                          prefer = v!;
+                          manual();
+                        }),
                       ),
-                    ),
-                  CheckboxListTile(
-                    key: const ValueKey('comfort-main-aisles'),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Privilégier les places PMR près des allées principales',
-                    ),
-                    value: prefer,
-                    onChanged: (v) => update(() => prefer = v!),
-                  ),
-                  const Text(
-                    'Les places adaptées sont prioritaires. L’attribution privilégie ensuite celles proches des allées principales repérées ou des passages du parcours. Une zone libre peut être marquée « Allée principale ». Cette préférence ne change pas l’espacement de toutes les tables : le dégagement PMR concerne les emplacements adaptés définis sur le plan. Les places individuelles déjà imposées et les attributions verrouillées restent conservées.',
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Les repères aident à préparer le plan ; vérifier sur place la continuité du trajet et les espaces de manœuvre. Le logiciel ne certifie pas l’accessibilité.',
-                  ),
-                  TextButton(
-                    onPressed: () => openExternalLink(
-                      Uri.parse(
-                        'https://www.legifrance.gouv.fr/loda/article_lc/LEGIARTI000034485952',
+                      const Text(
+                        'Les places adaptées restent prioritaires. Vérifiez les accès et les espaces de manœuvre sur place.',
                       ),
-                    ),
-                    child: const Text('Repères officiels d’accessibilité'),
+                      TextButton(
+                        onPressed: () => openExternalLink(
+                          Uri.parse(
+                            'https://www.legifrance.gouv.fr/loda/article_lc/LEGIARTI000034485952',
+                          ),
+                        ),
+                        child: const Text('Repères officiels d’accessibilité'),
+                      ),
+                    ],
                   ),
-                  if (error != null)
-                    Text(error!, style: const TextStyle(color: Colors.red)),
+                  if (doors.isNotEmpty)
+                    section('Portes et accès', Icons.door_front_door_outlined, [
+                      for (final door in doors)
+                        ListTile(
+                          dense: true,
+                          leading: Icon(
+                            door['doorPmr'] == 'Oui'
+                                ? Icons.accessible
+                                : Icons.door_front_door_outlined,
+                          ),
+                          title: Text('${door["label"]}'),
+                          subtitle: Text(
+                            door['doorPmr'] != 'Oui' &&
+                                    !doorOpenings
+                                        .skip(1)
+                                        .contains(door['opening'])
+                                ? 'Sens d’ouverture à préciser sur le plan'
+                                : '${door["opening"] ?? "Non précisé"} · ${door["doorPmr"] == "Oui" ? "PMR" : "Passage"} ${metres(door["doorPmr"] == "Oui" ? "pmrAisleWidth" : "aisleWidth")}',
+                          ),
+                        ),
+                      const Text(
+                        'Double-cliquez sur une porte du plan pour modifier son ouverture ou son accès PMR. Le battant intérieur s’ajoute au passage.',
+                      ),
+                    ]),
+                  if (visible('childChairWidth'))
+                    section('Chaises enfant', Icons.child_care_outlined, [
+                      for (final key in ['childChairWidth', 'childChairDepth'])
+                        distance(key, update),
+                    ]),
+                  SwitchListTile(
+                    title: const Text('Afficher tous les réglages'),
+                    subtitle: const Text(
+                      'Les réglages masqués sont conservés.',
+                    ),
+                    value: showAll,
+                    onChanged: (value) => update(() => showAll = value),
+                  ),
                 ],
               ),
             ),
           ),
           actions: [
+            if (error != null)
+              Text(
+                error!,
+                style: TextStyle(color: Theme.of(c).colorScheme.error),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(c),
               child: const Text('Annuler'),
@@ -1596,15 +2359,44 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   for (final entry in controls.entries)
                     entry.key: number(entry.value.text, -1),
                   'preferMainAisles': prefer ? 'Oui' : 'Non',
+                  'sharedClearance': shared,
+                  'compactChairWall': compactWall,
                 };
                 final candidate = clone(event)..['comfort'] = settings;
                 candidate['aisle'] = settings['tableGap'];
+                final newGap = stage != null ? number(passage.text, -1) : null;
+                if (newGap != null &&
+                    (!newGap.isFinite || newGap < 0 || newGap > 200)) {
+                  update(
+                    () => error =
+                        'Saisissez un passage devant la scène de 0 à 200 m.',
+                  );
+                  return;
+                }
+                if (stage != null &&
+                    newGap != null &&
+                    newGap != stagePassage(stage)) {
+                  final copy = rows(
+                    candidate,
+                    'items',
+                  ).firstWhere((z) => z['id'] == stage['id']);
+                  copy['stage'] = 'Oui';
+                  copy['stageGap'] = newGap;
+                }
                 try {
                   validateProject(candidate);
                 } catch (e) {
-                  update(() => error = '$e');
+                  final message = e is FormatException
+                      ? e.message
+                      : e.toString();
+                  update(
+                    () => error = message.contains('Valeur de confort invalide')
+                        ? 'Vérifiez le champ « ${comfortFieldLabels[message.split(': ').last] ?? message} ».'
+                        : message,
+                  );
                   return;
                 }
+                savedPassage = newGap;
                 accepted = settings;
                 Navigator.pop(c);
               },
@@ -1616,11 +2408,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
     await Navigator.of(context).push(route);
     await route.completed;
+    passage.dispose();
     for (final control in controls.values) {
       control.dispose();
     }
     if (accepted == null) return;
     void apply() {
+      if (stage != null &&
+          savedPassage != null &&
+          savedPassage != stagePassage(stage)) {
+        stage['stage'] = 'Oui';
+        stage['stageGap'] = savedPassage;
+      }
       event['comfort'] = accepted;
       event['aisle'] = accepted!['tableGap'];
       if (event['parcoursSettings'] is Map) {
@@ -1644,7 +2443,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       toast('Événement verrouillé : lecture seule.');
       return;
     }
-    var activity = eventActivity(event);
+    var activity = selectedEventType(event);
+    final activities = <String>{activity};
     var iconChoice = eventIconNames.contains(event['icon'])
         ? event['icon'] as String
         : 'Automatique';
@@ -1652,6 +2452,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     var defaultSides = eventSeatingSides(event);
     final style = event['tableCards'] as Map? ?? {};
     final name = TextEditingController(text: event['name']);
+    var automaticName = name.text.trim().isEmpty;
+    String suggestedName() => activity;
+    String resolvedName() =>
+        name.text.trim().isEmpty ? suggestedName() : name.text.trim();
     final phrase = TextEditingController(text: style['message'] ?? '');
     var logo = style['logo'] is String ? base64Decode(style['logo']) : null;
     var loading = false;
@@ -1669,8 +2473,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 children: [
                   TextField(
                     controller: name,
+                    onChanged: (_) => automaticName = name.text.trim().isEmpty,
                     decoration: const InputDecoration(
-                      labelText: 'Nom de l’événement',
+                      labelText: 'Nom de l’événement (facultatif)',
+                      helperText: 'Si laissé vide, le nom reprend les activités choisies.',
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1706,40 +2512,45 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     onChanged: (value) => update(() => iconChoice = value!),
                   ),
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    initialValue: activity,
-                    decoration: const InputDecoration(labelText: 'Activité'),
-                    items: roomActivities
-                        .map(
-                          (value) => DropdownMenuItem(
-                            value: value,
-                            child: Text(value),
-                          ),
-                        )
-                        .toList(),
+                  EventTypeSelector(
+                    value: activity,
                     onChanged: (value) => update(() {
-                      activity = value!;
-                      mealService = activityDefaults(activity)['mealService'];
-                      defaultSides = activityDefaults(activity)['defaultSides'];
+                      activity = value;
+                      activities
+                        ..clear()
+                        ..add(value);
+                      if (automaticName || name.text.trim().isEmpty) {
+                        automaticName = true;
+                        name.text = suggestedName();
+                      }
                     }),
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(mealService),
-                    initialValue: mealService,
-                    decoration: const InputDecoration(
-                      labelText: 'Prévoir des repas',
-                    ),
-                    items: ['Oui', 'Non']
-                        .map(
-                          (value) => DropdownMenuItem(
-                            value: value,
-                            child: Text(value),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) => update(() => mealService = value!),
+                  const Text(
+                    'Un seul type d’événement. Personnalisé conserve tous les usages. Changer ce choix ne déplace ni le mobilier ni les réservations existantes.',
                   ),
+                  const SizedBox(height: 12),
+                  if (activities.contains('Repas'))
+                    const ListTile(
+                      leading: Icon(Icons.restaurant),
+                      title: Text('Repas inclus dans les activités choisies.'),
+                    )
+                  else
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(mealService),
+                      initialValue: mealService,
+                      decoration: const InputDecoration(
+                        labelText: 'Prévoir des repas',
+                      ),
+                      items: ['Oui', 'Non']
+                          .map(
+                            (value) => DropdownMenuItem(
+                              value: value,
+                              child: Text(value),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) => update(() => mealService = value!),
+                    ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     key: ValueKey('seating-$defaultSides'),
@@ -1766,9 +2577,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   OutlinedButton.icon(
                     onPressed: () => assignmentSettings(event),
                     icon: const Icon(Icons.event_seat),
-                    label: const Text(
-                      'Attribution : sièges, stands et placement libre',
-                    ),
+                    label: const Text('Réglages des réservations'),
                   ),
                   const SizedBox(height: 18),
                   TextField(
@@ -1938,10 +2747,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               onPressed: loading
                   ? null
                   : () {
-                      if (name.text.trim().isEmpty) {
-                        update(() => error = 'Un nom est nécessaire.');
-                        return;
-                      }
                       Navigator.pop(c, true);
                     },
               child: const Text('Enregistrer'),
@@ -1953,14 +2758,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final ok = await Navigator.of(context).push(route);
     if (ok == true) {
       void apply() {
-        event['name'] = name.text.trim();
+        event['name'] = resolvedName();
         event['activity'] = activity;
+        event['activities'] = activities.toList();
         if (iconChoice == 'Automatique') {
           event.remove('icon');
         } else {
           event['icon'] = iconChoice;
         }
-        event['mealService'] = mealService;
+        event['mealService'] = activities.contains('Repas')
+            ? 'Oui'
+            : mealService;
         event['defaultSides'] = defaultSides;
         event['room'].remove('activity');
         event['room'].remove('mealService');
@@ -2000,8 +2808,37 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> createEvent() async {
-    final settings = await eventSettingsForm(newProject('Nouvel événement'));
+  Future<void> createEvent({Json? template}) async {
+    final roomOptions = <Json>[
+      for (final r in widget.store.roomLibrary) roomOption(r, 'Mes salles'),
+      for (final project in projects) ...[
+        eventRoomOption(project),
+        for (final r in rows(project, 'rooms'))
+          {...r, '_from': '${project['name']} · salle mémorisée (contour et dimensions uniquement)'},
+      ],
+    ];
+    final settings = await showDialog<Json>(
+      context: context,
+      builder: (_) => EventSetupDialog(
+        rooms: roomOptions,
+        initialRoom: template == null
+            ? null
+            : roomOptions[widget.store.roomLibrary.indexOf(template)],
+        defineRoom: (room) => roomForm(
+          clone(
+            room == null
+                ? newProject('')['room']
+                : ({...room}
+                    ..remove('_from')
+                    ..remove('_libraryId')
+                    ..remove('_features')
+                    ..remove('_models')),
+          ),
+          'Créer la salle',
+          creating: true,
+        ),
+      ),
+    );
     if (settings == null) return;
     final name = (settings['name'] as String).trim();
     if (name.isEmpty) {
@@ -2009,16 +2846,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       return;
     }
     final event = newProject(name)..addAll(settings);
-    final room = await roomForm(event['room'], 'Créer la salle');
-    if (room == null) return;
     try {
-      roomPolygon(room);
+      validateProject(event);
+      await saveSnapshot(clone(event));
     } catch (e) {
-      toast('$e');
+      if (mounted) toast(operationError(e));
       return;
     }
-    event['room'] = room;
-    await saveSnapshot(clone(event));
     if (!mounted) return;
     setState(() {
       projects.add(event);
@@ -2054,6 +2888,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       p!['defaultSides'] = eventSeatingSides(p!);
       rows(p!, 'rooms').add(clone(p!['room']));
       p!['room'] = room;
+      p!.remove('roomLibraryId');
     });
   }
 
@@ -2086,11 +2921,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> typeEdit([Json? type]) async {
-    if (planReadOnly) {
-      toast('Plan verrouillé.');
-      return;
-    }
+  Future<Json?> furnitureModelForm(
+    Json scope,
+    Json? type, {
+    bool library = false,
+  }) async {
     final old = type;
     String category(dynamic shape) => switch (shape) {
       'banc' => 'Banc',
@@ -2122,44 +2957,48 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       },
       'Chaise enfant': {
         'name': 'Nouvelle chaise enfant',
-        'w': number(eventComfort(p!)['childChairWidth']),
-        'h': number(eventComfort(p!)['childChairDepth']),
+        'w': number(eventComfort(scope)['childChairWidth']),
+        'h': number(eventComfort(scope)['childChairDepth']),
         'shape': 'chaise enfant',
       },
       'Emplacement PMR': {
         'name': 'Nouvel emplacement PMR',
-        'w': number(eventComfort(p!)['pmrSeatWidth']),
-        'h': number(eventComfort(p!)['pmrDepth']),
+        'w': number(eventComfort(scope)['pmrSeatWidth']),
+        'h': number(eventComfort(scope)['pmrDepth']),
         'shape': 'emplacement PMR',
       },
     };
+    final audience =
+        selectedEventType(scope) == 'Concert / spectacle' ||
+        ((scope['planningNeeds'] as List? ?? []).length == 1 &&
+            (scope['planningNeeds'] as List).first == 'audience');
+    final categoryDefault = audience ? 'Chaise' : 'Table';
     final t = await form(
       'Type de mobilier',
       joinGapFormValues(
         type != null
             ? {...type, '_furnitureKind': category(type['shape'])}
             : {
-                '_furnitureKind': 'Table',
+                '_furnitureKind': categoryDefault,
                 'id': uid(),
-                'name': 'Nouvelle table',
-                'shape': 'rectangle',
-                'w': 1.8,
-                'h': .8,
-                'capacity': eventSeatingSides(p!) == 'Un côté' ? 3 : 6,
-                'sides': eventSeatingSides(p!),
+                'capacity': eventSeatingSides(scope) == 'Un côté' ? 3 : 6,
+                'sides': eventSeatingSides(scope),
                 'seatSide': 'Bas',
                 'quantity': 10,
                 'limit': 10,
-                'source': 'Propre',
+                'source': library ? 'Salle' : 'Propre',
                 'enabled': true,
                 'seating': 'Chaises',
-                'usage': eventAssignmentMode(p!) == assignmentModes[1]
+                ...defaults[categoryDefault]!,
+                'usage':
+                    !audience &&
+                        eventAssignmentMode(scope) == assignmentModes[1]
                     ? furnitureUses[1]
                     : furnitureUses.first,
               },
       ),
       {
-        '_furnitureKind': 'Catégorie de mobilier',
+        '_furnitureKind': 'Quel mobilier voulez-vous ajouter ?',
         'name': 'Nom du type',
         '_joinGapMode':
             'Jonctions : hériter du réglage général ou personnaliser',
@@ -2167,19 +3006,21 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         '_joinGapSides': 'Bords concernés (suivent la rotation)',
         'shape': 'Forme de la table',
         'usage': 'Usage des nouvelles pièces',
-        'w': 'Longueur ou diamètre (m)',
-        'h': 'Largeur (m), ignorée pour cercle/carré',
-        'capacity': 'Capacité par défaut (0 = service)',
+        'w': 'Longueur (m)',
+        'h': 'Largeur (m)',
+        'capacity': 'Nombre de places assises',
         'sides': 'Côtés assis',
         'seatSide': 'Côté assis si un seul côté',
         'quantity': 'Quantité disponible',
-        'limit': 'Quantité autorisée',
-        'source': 'Provenance',
+        if (!library) 'limit': 'Quantité autorisée',
+        if (!library) 'source': 'Provenance',
         'seating': 'Assises',
       },
       radioChoices: {'_furnitureKind'},
       fieldLabel: (values, key, label) => values['_furnitureKind'] == 'Table'
-          ? label
+          ? key == 'w' && values['shape'] == 'cercle'
+                ? 'Diamètre (m)'
+                : label
           : key == 'w'
           ? (values['_furnitureKind'] == 'Banc'
                 ? 'Longueur du banc (m)'
@@ -2196,36 +3037,71 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         values['shape'] = d['shape'];
         values['w'] = d['w'];
         values['h'] = d['h'];
-        if (values[key] != 'Table') values['usage'] = furnitureUses.first;
+        if (values[key] == 'Table') {
+          values['usage'] =
+              old?['usage'] ??
+              (eventAssignmentMode(scope) == assignmentModes[1]
+                  ? furnitureUses[1]
+                  : furnitureUses.first);
+        }
       },
-      fieldVisible: (values, key) =>
-          values['_furnitureKind'] == 'Table' ||
-          ![
-            'shape',
-            'usage',
-            'capacity',
-            'sides',
-            'seatSide',
-            'seating',
-            '_joinGapMode',
-            '_joinGapM',
-            '_joinGapSides',
-          ].contains(key),
+      fieldVisible: (values, key) => values['_furnitureKind'] == 'Table'
+          ? (key != 'h' || values['shape'] == 'rectangle') &&
+                (key != 'seatSide' || values['sides'] == 'Un côté') &&
+                (!['capacity', 'sides', 'seatSide', 'seating'].contains(key) ||
+                    values['usage'] == furnitureUses.first)
+          : ![
+              'shape',
+              'usage',
+              'capacity',
+              'sides',
+              'seatSide',
+              'seating',
+              '_joinGapMode',
+              '_joinGapM',
+              '_joinGapSides',
+            ].contains(key),
       choices: {
         '_joinGapMode': ['Hériter', 'Personnaliser'],
         '_joinGapSides': joinGapSideNames,
-        '_furnitureKind': defaults.keys.toList(),
+        '_furnitureKind': [
+          'Table',
+          'Chaise',
+          'Banc',
+          'Chaise enfant',
+          'Emplacement PMR',
+          'Autre mobilier',
+        ],
         'shape': ['rectangle', 'carré', 'cercle'],
         'usage': furnitureUses,
-        'source': ['Propre', 'Salle', 'Emprunté'],
+        'source': ['Propre', 'Salle', 'Emprunté', 'Loué'],
         'seating': ['Chaises', 'Bancs', 'Mixte'],
         'sides': seatingModes,
         'seatSide': seatingSideNames,
       },
+      advancedFields: {
+        'shape',
+        'seatSide',
+        'sides',
+        'seating',
+        if (selectedEventType(scope) != 'Personnalisé') 'usage',
+        'source',
+        '_joinGapMode',
+        '_joinGapM',
+        '_joinGapSides',
+      },
+      validate: (v) => !library && v['limit'] > v['quantity']
+          ? 'La quantité autorisée dépasse le stock. Corrigez la quantité ou la limite.'
+          : null,
       numeric: {'w', 'h', '_joinGapM'},
-      integer: {'capacity', 'quantity', 'limit'},
+      integer: {'capacity', 'quantity', if (!library) 'limit'},
     );
-    if (t == null) return;
+    if (t == null) return null;
+    if (library) {
+      t['source'] = 'Salle';
+      t['limit'] = t['quantity'];
+      t['enabled'] = true;
+    }
     t.remove('_furnitureKind');
     if (t['shape'] == 'autre') {
       t['capacity'] = 0;
@@ -2247,16 +3123,27 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       }
       if (t['shape'] == 'emplacement PMR') {
         t['capacity'] = 1;
-        t['w'] = number(eventComfort(p!)['pmrSeatWidth']);
-        t['h'] = number(eventComfort(p!)['pmrDepth']);
+        t['w'] = number(eventComfort(scope)['pmrSeatWidth']);
+        t['h'] = number(eventComfort(scope)['pmrDepth']);
       }
     }
     saveJoinGapForm(t);
     if (t['limit'] > t['quantity']) {
       toast('La limite ne peut pas dépasser le stock.');
-      return;
+      return null;
     }
     if (['cercle', 'carré'].contains(t['shape'])) t['h'] = t['w'];
+    return t;
+  }
+
+  Future<void> typeEdit([Json? type]) async {
+    if (planReadOnly) {
+      toast('Plan verrouillé.');
+      return;
+    }
+    final old = type;
+    final t = await furnitureModelForm(p!, type);
+    if (t == null || !mounted || planReadOnly) return;
     final used = rows(p!, 'items').where((i) => i['type'] == t['id']).length;
     if (used > t['limit']) {
       toast(
@@ -2283,8 +3170,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             'Revoir la disposition ?',
             'Les dimensions des pièces ont changé. Proposer une nouvelle disposition automatique ? Les positions fixées sont conservées.',
           )) {
+        if (!mounted || planReadOnly) return;
+        final draft = clone(p!)..remove('layoutSelection');
+        final result = await _placementDialog(
+          context,
+          'Disposition en cours…',
+          'arrange',
+          draft,
+          runner: widget.arrangementRunner,
+        );
+        if (!mounted || result == null || planReadOnly) return;
         change(() {
-          final failed = arrange(p!);
+          if (p!['layoutSelection'] != null) {
+            result['layoutSelection'] = p!['layoutSelection'];
+          }
+          p!
+            ..clear()
+            ..addAll(result);
+          final failed = tables(result)
+              .where((t) => unplacedTable(result, t))
+              .length;
           toast(
             failed == 0
                 ? 'Nouvelle disposition proposée. Vérifier les contrôles.'
@@ -2301,36 +3206,117 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     bool all = false,
     int? requestedCount,
     String? destination,
+    Point<double>? preferredCenter,
   }) async {
     if (planReadOnly) return;
     if (destination == null && rows(p!, 'items').any(isLayoutArea)) {
       destination = await chooseFurnitureDestination();
       if (destination == null || !mounted || planReadOnly) return;
     }
+    final start = rows(p!, 'items').length;
     late AddResult result;
+    Json? batch;
+    if ((all &&
+            types.fold<int>(
+                  0,
+                  (n, t) => n + min(t['limit'] as int, t['quantity'] as int),
+                ) >=
+                8) ||
+        (requestedCount ?? 1) >= 8 ||
+        tables(p!).length >= 30) {
+      final before = jsonEncode(p!);
+      try {
+        batch = await _placementDialog(
+          context,
+          'Ajout du mobilier…',
+          'add',
+          p!,
+          args: {
+            'types': types,
+            'initial': rows(p!, 'items').length,
+            'all': all,
+            'count': requestedCount,
+            'destination': destination ?? '',
+            'preferredCenter': preferredCenter,
+          },
+        );
+      } catch (e) {
+        if (mounted) toast('Ajout impossible. Le plan est conservé.');
+        return;
+      }
+      if (!mounted ||
+          batch == null ||
+          planReadOnly ||
+          jsonEncode(p!) != before) {
+        return;
+      }
+    }
     change(() {
-      result = addFurniture(
-        p!,
-        types,
-        all: all,
-        requestedCount: requestedCount,
-        layoutDestination: destination ?? '',
-      );
+      if (batch != null) {
+        rows(p!, 'items').addAll(rows(batch, 'items'));
+        result = AddResult(batch['placed'], batch['remaining']);
+      } else {
+        result = addFurniture(
+          p!,
+          types,
+          all: all,
+          requestedCount: requestedCount,
+          layoutDestination: destination ?? '',
+          preferredCenter: preferredCenter,
+        );
+      }
       p!['lastFurnitureAdd'] = {
         'placed': result.placed,
         'remaining': result.remaining,
       };
       if (result.placed > 0) {
-        selectOnlyPlanItem(rows(p!, 'items').last);
+        selectOnlyPlanItem(
+          preferredCenter == null
+              ? rows(p!, 'items').last
+              : rows(p!, 'items')[start],
+        );
         if (!all) page = 0;
       }
     });
+    if (preferredCenter != null) {
+      if (result.placed == 0) {
+        toast(
+          result.remaining == 0
+              ? 'Ce modèle est désactivé ou son stock autorisé est épuisé.'
+              : 'Aucune place libre compatible avec les dimensions et les dégagements. Le mobilier reste en stock.',
+        );
+        return;
+      }
+      final first = rows(p!, 'items')[start];
+      final moved =
+          Point<double>(
+            number(first['x']) + number(first['w']) / 2,
+            number(first['y']) + number(first['h']) / 2,
+          ).distanceTo(preferredCenter) >
+          .001;
+      final project = p;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && page == 0 && p == project && selected == first['id']) {
+          revealFurniture(first);
+        }
+      });
+      final placed = result.placed == 1
+          ? "${first['label']} ajouté sur le plan."
+          : "${result.placed} éléments ajoutés sur le plan.";
+      toast(
+        "$placed${moved ? ' Emplacement demandé indisponible, autre position libre sélectionnée.' : ''}${result.remaining > 0 ? ' Reste en stock : ${result.remaining}.' : ''}",
+      );
+      return;
+    }
     toast(
       '${result.placed} objet(s) ajouté(s) en position libre. ${result.remaining} non placé(s), conservés dans le stock. ${result.placed == 0 && result.remaining == 0 ? 'Types exclus ou stock autorisé épuisé.' : ''}',
     );
   }
 
   Future<void> assignGroups() async {
+    if (eventReadOnly) return;
+    final original = jsonEncode(p!);
+    final draft = clone(p!);
     final bookings = rows(
       p!,
       'groups',
@@ -2355,24 +3341,63 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           return;
         }
         if (!mounted) return;
-        change(
-          () => changeFurnitureUsage(
-            p!,
-            available.map((t) => t['id'] as String).toSet(),
-            furnitureUses[1],
-          ),
+        if (planReadOnly) return;
+        changeFurnitureUsage(
+          draft,
+          available.map((t) => t['id'] as String).toSet(),
+          furnitureUses[1],
         );
       }
     }
     if (!mounted) return;
-    change(() => allocate(p!));
+    final Json? proposed;
+    if (bookings.length > 30 || tables(draft).length > 50) {
+      try {
+        proposed = await _placementDialog(
+          context,
+          'Attribution des groupes…',
+          'allocate',
+          draft,
+        );
+      } catch (e) {
+        if (mounted) {
+          toast(
+            'Calcul impossible. Les attributions précédentes sont conservées.',
+          );
+        }
+        return;
+      }
+    } else {
+      allocate(draft);
+      proposed = draft;
+    }
+    if (!mounted ||
+        proposed == null ||
+        eventReadOnly ||
+        jsonEncode(p!) != original) {
+      return;
+    }
+    final added = newCriticalFindings(p!, proposed);
+    if (added.isNotEmpty &&
+        !await confirm(
+          'Vérifier les attributions',
+          added.map((f) => f.title).join('\n'),
+        )) {
+      return;
+    }
+    if (!mounted || eventReadOnly || jsonEncode(p!) != original) return;
+    change(() {
+      p!
+        ..clear()
+        ..addAll(proposed!);
+    }, reason: 'Avant attribution générale');
     final summary = allocationSummary(p!);
     showDialog<void>(
       context: context,
       builder: (c) => KeyboardDialog(
         title: const Text('Attribution des groupes'),
         content: Text(
-          '${rows(p!, 'groups').any(isStandBooking) ? '${standSummaryLabel(p!)}\n${standAllocationWarnings(p!).join('\n')}\n' : ''}${freeSeating(p!) ? 'Placement libre : aucune attribution automatique des places assises.\n' : ''}${rows(p!, 'groups').any((g) => !isStandBooking(g)) ? '${summary['assigned']} / ${summary['requested']} personnes attribuées.\n${summary['remaining']} encore sans attribution.\n' : ''}${(summary['excluded'] as List).isEmpty ? 'Toutes les tables passent les contrôles géométriques disponibles.' : 'Tables écartées pour conflits ou passage insuffisant : ${(summary['excluded'] as List).join(', ')}. Corriger le plan ou utiliser Disposer mobilier puis relancer.'}\nLes attributions verrouillées sont conservées. Vérifier les besoins dans Contrôles.',
+          '${rows(p!, 'groups').any(isStandBooking) ? '${standSummaryLabel(p!)}\n${standAllocationWarnings(p!).join('\n')}\n' : ''}${freeSeating(p!) ? 'Placement libre : aucune attribution automatique des places assises.\n' : ''}${rows(p!, 'groups').any((g) => !isStandBooking(g)) ? '${summary['assigned']} / ${summary['requested']} personnes attribuées.\n${summary['remaining']} encore sans attribution.\n' : ''}${(summary['excluded'] as List).isEmpty ? 'Toutes les tables passent les contrôles géométriques disponibles.' : 'Tables écartées pour conflits ou passage insuffisant : ${(summary['excluded'] as List).join(', ')}. Corriger le plan ou utiliser Aménager la salle puis relancer.'}\nLes attributions verrouillées sont conservées. Vérifier les besoins dans Contrôles.',
         ),
         actions: [
           TextButton(
@@ -2447,117 +3472,227 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (result != null) change(() => p!['attendanceTarget'] = result['target']);
+    if (result != null) {
+      change(() {
+        p!.remove('layoutGoal');
+        p!['attendanceTarget'] = result['target'];
+        if (p!['preparationGoal'] is Map && !splitGoals) {
+          final goal = p!['preparationGoal'] as Map;
+          if (result['target'] == null) {
+            goal.remove('people');
+          } else {
+            goal['people'] = result['target'];
+          }
+        }
+      });
+    }
   }
 
-  Widget workspaceCounters(Json stats) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
-    color: surfaceFor(const Color(0xffeaf0ed)),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Compteurs de l’événement',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            TextButton(
-              onPressed: attendanceTargetEdit,
-              child: const Text('Modifier l’objectif'),
-            ),
-            IconButton(
+  Widget workspaceCounters(Json stats) {
+    final expanded = countersExpanded ?? widget.store.showCounters;
+    final colors = Theme.of(context).colorScheme;
+    final entries = [
+      (
+        'Objectif maximum attendu',
+        'Objectif',
+        stats['target']?.toString() ?? 'Non renseigné',
+      ),
+      ('Réservations (groupes)', 'Groupes', '${stats['reservations']}'),
+      ('Personnes réservées', 'Inscrits', '${stats['reserved']}'),
+      ('Capacité utilisable totale', 'Capacité', '${stats['capacity']}'),
+      ('Personnes attribuées', 'Placés', '${stats['assigned']}'),
+      ('Places encore libres', 'Places libres', '${stats['free']}'),
+    ];
+    final alerts = stats['alerts'] as List;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(18, 0, 18, expanded ? 6 : 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
               key: const ValueKey('toggle-counters'),
-              tooltip:
-                  (countersExpanded ?? MediaQuery.sizeOf(context).width >= 1150)
-                  ? 'Réduire les compteurs'
-                  : 'Développer les compteurs',
-              onPressed: () => setState(
-                () => countersExpanded =
-                    !(countersExpanded ??
-                        MediaQuery.sizeOf(context).width >= 1150),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: colors.onSurface,
               ),
-              icon: Icon(
-                (countersExpanded ?? MediaQuery.sizeOf(context).width >= 1150)
-                    ? Icons.expand_less
-                    : Icons.expand_more,
+              onPressed: () async {
+                setState(() => countersExpanded = !expanded);
+                try {
+                  await widget.store.saveCounters(!expanded);
+                } catch (_) {
+                  if (mounted) {
+                    toast('Affichage modifié pour cette session seulement.');
+                  }
+                }
+              },
+              icon: Tooltip(
+                message: expanded
+                    ? 'Réduire les compteurs'
+                    : 'Développer les compteurs',
+                child: Icon(
+                  expanded ? Icons.expand_less : Icons.expand_more,
+                  size: 19,
+                ),
+              ),
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Compteurs de l’événement',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
+                  if (!expanded && alerts.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Icon(
+                        Icons.warning_amber,
+                        size: 16,
+                        color: colors.error,
+                      ),
+                    ),
+                ],
               ),
             ),
-          ],
-        ),
-        if (!(countersExpanded ?? MediaQuery.sizeOf(context).width >= 1150))
-          Text(
-            '${stats['reserved']} personnes réservées · ${stats['assigned']} attribuées · ${stats['free']} places libres',
           ),
-        if (countersExpanded ?? MediaQuery.sizeOf(context).width >= 1150)
-          LayoutBuilder(
-            builder: (c, space) {
-              final columns = space.maxWidth >= 900 ? 6 : 3;
-              final width = (space.maxWidth - (columns - 1) * 8) / columns;
-              final values = <String, String>{
-                'Objectif maximum attendu':
-                    stats['target']?.toString() ?? 'Non renseigné',
-                'Réservations (groupes)': '${stats['reservations']}',
-                'Personnes réservées': '${stats['reserved']}',
-                'Capacité utilisable totale': '${stats['capacity']}',
-                'Personnes attribuées': '${stats['assigned']}',
-                'Places encore libres': '${stats['free']}',
-              };
-              return Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: values.entries
-                    .map(
-                      (e) => Container(
-                        key: ValueKey('workspace-${e.key}'),
+          if (expanded) ...[
+            LayoutBuilder(
+              builder: (c, space) {
+                final cols = space.maxWidth >= 740
+                    ? 6
+                    : space.maxWidth >= 360
+                    ? 3
+                    : 2;
+                const gap = 6.0;
+                final width = (space.maxWidth - (cols - 1) * gap) / cols;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final e in entries)
+                      Container(
+                        key: ValueKey('workspace-${e.$1}'),
                         width: width,
-                        padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: surfaceFor(Colors.white, elevated: true),
-                          borderRadius: BorderRadius.circular(8),
+                          color: e == entries.first
+                              ? colors.primaryContainer.withValues(alpha: .5)
+                              : surfaceFor(Colors.white, elevated: true),
+                          border: Border.all(
+                            color: colors.outlineVariant.withValues(alpha: .55),
+                          ),
+                          borderRadius: BorderRadius.circular(9),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Stack(
                           children: [
-                            Text(e.key, style: const TextStyle(fontSize: 11)),
-                            const SizedBox(height: 4),
-                            Text(
-                              e.value,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: e.value == 'Non renseigné' ? 15 : 21,
-                                fontWeight: FontWeight.bold,
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 6, 6, 5),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      right: e == entries.first ? 26 : 0,
+                                    ),
+                                    child: Tooltip(
+                                      message: e.$1,
+                                      child: Text(
+                                        e.$2,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    height: 30,
+                                    child: Row(
+                                      children: [
+                                        Flexible(
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              e.$3,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize:
+                                                    e.$3 == 'Non renseigné'
+                                                    ? 13
+                                                    : 20,
+                                                color: e == entries.last
+                                                    ? colors.primary
+                                                    : colors.onSurface,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
+                            if (e == entries.first)
+                              Positioned(
+                                top: 2,
+                                right: 3,
+                                width: 26,
+                                height: 26,
+                                child: IconButton.filledTonal(
+                                  tooltip: 'Modifier l’objectif',
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: colors.primary,
+                                    foregroundColor: colors.onPrimary,
+                                    minimumSize: const Size.square(26),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    padding: EdgeInsets.zero,
+                                  ),
+                                  onPressed: eventReadOnly
+                                      ? null
+                                      : splitGoals ||
+                                            !eventBookingModes(p!)
+                                                .contains(assignmentModes.first)
+                                      ? editPreparationGoal
+                                      : attendanceTargetEdit,
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
-                    )
-                    .toList(),
-              );
-            },
-          ),
-        ...(stats['alerts'] as List).map(
-          (text) => Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              text,
-              style: const TextStyle(fontSize: 12, color: Colors.deepOrange),
+                  ],
+                );
+              },
             ),
-          ),
-        ),
-        if (rows(p!, 'groups').any(isStandBooking))
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(standSummaryLabel(p!)),
-          ),
-      ],
-    ),
-  );
+            for (final text in alerts)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  text,
+                  style: TextStyle(fontSize: 12, color: colors.error),
+                ),
+              ),
+            if (rows(p!, 'groups').any(isStandBooking))
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(standSummaryLabel(p!)),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Json joinGapFormValues(Json owner) {
     final resolved = owner['joinGap'] != null
         ? owner
@@ -2663,6 +3798,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         'kind': kind,
         'label': objectLabels[kind] ?? 'Obstacle',
         '_zoneAmendable': 'Non',
+        'zoneColor': kind == 'obstacle' ? 'Gris' : 'Bleu',
+        'obstacleHeight': defaultObstacleHeight,
+        'stageGap': 0.0,
+        'baseZ': 0.0,
+        'zoneHeight': 0.0,
         'shape': 'rectangle',
         'x': 1.0,
         'y': 1.0,
@@ -2676,27 +3816,63 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         'shape': 'Forme',
         'w': 'Longueur / diamètre (m)',
         'h': 'Largeur (m)',
-        'zoneColor': 'Couleur (zone)',
-        'zoneFill': 'Remplissage (zone)',
+        'baseZ': 'Hauteur de départ Z (m, 0 = sol)',
+        'zoneHeight': 'Épaisseur 3D (m, 0 = surface plane)',
+        'obstacleHeight': 'Hauteur de l’obstacle (m)',
+        'zoneColor': 'Couleur',
+        'zoneFill': 'Remplissage',
         '_zoneAmendable': 'Zone aménageable',
+        'stage': 'Utiliser cette zone comme scène',
+        'opening': 'Sens d’ouverture de la porte',
+        'doorPmr': 'Accès PMR',
+        'stageGap': 'Passage devant la scène (m, 0 = contact possible)',
       },
       choices: {
         'kind': ['obstacle', 'zone', 'entry', 'exit', 'door'],
         'zoneColor': zoneColors.keys.toList(),
         'zoneFill': zoneFills,
         '_zoneAmendable': ['Non', 'Oui'],
+        'stage': ['Non', 'Oui'],
+        'opening': doorOpenings,
+        'doorPmr': ['Non', 'Oui'],
         'shape': ['rectangle', 'carré', 'cercle', 'triangle'],
       },
-      numeric: {'w', 'h'},
+      numeric: {'w', 'h', 'baseZ', 'zoneHeight', 'obstacleHeight', 'stageGap'},
       autoObjectLabel: true,
-      fieldVisible: (values, key) =>
-          key != '_zoneAmendable' || values['kind'] == 'zone',
+      fieldLabel: (values, key, label) =>
+          key == 'baseZ' && values['kind'] == 'obstacle'
+          ? 'Départ Z hors zone aménageable (m)'
+          : label,
+      fieldVisible: (values, key) => switch (key) {
+        'obstacleHeight' => values['kind'] == 'obstacle',
+        'opening' || 'doorPmr' => values['kind'] == 'door',
+        'stageGap' => values['kind'] == 'zone' && values['stage'] == 'Oui',
+        '_zoneAmendable' =>
+          values['kind'] == 'zone' && values['stage'] == 'Oui',
+        'stage' => false,
+        'zoneHeight' => values['kind'] == 'zone',
+        'baseZ' || 'zoneColor' || 'zoneFill' => hasPlanStyle(values),
+        _ => true,
+      },
     );
     if (v != null) {
+      if (!hasPlanStyle(v)) {
+        v.remove('baseZ');
+        v.remove('zoneColor');
+        v.remove('zoneFill');
+      }
+      if (v['kind'] != 'door') {
+        v.remove('doorSign');
+        v.remove('opening');
+        v.remove('doorPmr');
+      }
+      if (v['kind'] != 'obstacle') v.remove('obstacleHeight');
+      if (v['kind'] != 'zone') v.remove('zoneHeight');
       final amendable = v.remove('_zoneAmendable') == 'Oui';
       if (v['kind'] == 'zone') v['zoneExclusion'] = amendable ? 'Non' : 'Oui';
       if (['cercle', 'carré'].contains(v['shape'])) v['h'] = v['w'];
       change(() {
+        saveStageChoice(p!, v);
         rows(p!, 'items').add(v);
         selectOnlyPlanItem(v);
       });
@@ -2728,6 +3904,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       'Modifier ${t['label']}',
       {
         ...t,
+        if (hasPlanStyle(t)) ...{
+          'zoneColor': planColorName(t),
+          'zoneFill': planFill(t),
+        },
         if (t['kind'] == 'table') 'usage': furnitureUse(t),
         if (t['kind'] == 'table')
           'numberLocked': t['numberLocked'] == true ? 'Oui' : 'Non',
@@ -2739,7 +3919,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (t['kind'] == 'table') '_applyJoinGapNow': 'Oui',
         if (t['kind'] == 'zone')
           '_zoneAmendable': isLayoutArea(t) ? 'Oui' : 'Non',
+        if (t['kind'] == 'obstacle')
+          'obstacleHeight': t['obstacleHeight'] ?? defaultObstacleHeight,
+        if (t['kind'] == 'zone') 'stageGap': t['stageGap'] ?? 0.0,
+        if (hasPlanStyle(t)) 'baseZ': t['baseZ'] ?? 0.0,
+        if (t['kind'] == 'zone') 'zoneHeight': t['zoneHeight'] ?? 0.0,
         if (t['kind'] == 'zone') 'mainAisle': t['mainAisle'] ?? 'Non',
+        if (t['kind'] == 'zone')
+          'stage': preferredStage(p!)?['id'] == t['id'] ? 'Oui' : 'Non',
         if (t['kind'] == 'zone')
           'parcoursAccess': t['parcoursAccess'] ?? 'À exclure',
         if (t['kind'] == 'zone')
@@ -2758,11 +3945,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         'y': 'Y (m)',
         'w': 'Longueur / diamètre (m)',
         'h': 'Largeur (m)',
-        if (t['kind'] == 'zone') ...{
-          '_zoneAmendable': 'Zone aménageable',
-          'mainAisle': 'Allée principale pour le placement PMR',
+        if (t['kind'] == 'zone') 'baseZ': 'Hauteur de départ Z (m, 0 = sol)',
+        if (t['kind'] == 'obstacle') ...{
+          'baseZ': 'Départ Z hors zone aménageable (m)',
+          'obstacleHeight': 'Hauteur de l’obstacle (m)',
+        },
+        if (t['kind'] == 'zone')
+          'zoneHeight': 'Épaisseur 3D (m, 0 = surface plane)',
+        if (hasPlanStyle(t)) ...{
           'zoneColor': 'Couleur',
           'zoneFill': 'Remplissage',
+        },
+        if (t['kind'] == 'zone') ...{
+          '_zoneAmendable': 'Zone aménageable',
+          'stage': 'Utiliser cette zone comme scène',
+          'stageGap': 'Passage devant la scène (m, 0 = contact possible)',
+          'mainAisle': 'Allée principale pour le placement PMR',
           if (parcoursAvailable(p!))
             'parcoursAccess': 'Rôle dans le parcours visiteurs',
           if (parcoursAvailable(p!))
@@ -2782,8 +3980,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           'sides': 'Côtés assis',
           'seatSide': 'Côté assis si un seul côté',
         },
-        if (t['kind'] == 'door') 'opening': 'Sens ouverture (indicatif)',
+        if (t['kind'] == 'door') ...{
+          'opening': 'Sens d’ouverture de la porte',
+          'doorPmr': 'Accès PMR',
+        },
       },
+      fieldVisible: (values, key) => key == 'stageGap'
+          ? values['stage'] == 'Oui'
+          : t['kind'] != 'table' ||
+                (!['seating', 'sides', 'seatSide'].contains(key) ||
+                    values['usage'] == furnitureUses.first &&
+                        (key != 'seatSide' || values['sides'] == 'Un côté')),
       extraContent:
           t['kind'] == 'table' && furnitureUse(t) == furnitureUses.first
           ? TextButton(
@@ -2793,7 +4000,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               child: const Text('Places numérotées et réservées'),
             )
           : null,
-      numeric: {'w', 'h', if (t['kind'] == 'table') '_joinGapM'},
+      numeric: {
+        'w',
+        'h',
+        if (t['kind'] == 'obstacle') 'obstacleHeight',
+        if (t['kind'] == 'zone') 'stageGap',
+        if (hasPlanStyle(t)) 'baseZ',
+        if (t['kind'] == 'zone') 'zoneHeight',
+        if (t['kind'] == 'table') '_joinGapM',
+      },
       integer: {if (t['kind'] == 'table') 'capacity'},
       choices: {
         if (isPlanAccess(t)) 'accessAudience': accessAudiences,
@@ -2801,11 +4016,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (t['kind'] == 'table') '_joinGapMode': ['Hériter', 'Personnaliser'],
         if (t['kind'] == 'table') '_joinGapSides': joinGapSideNames,
         if (t['kind'] == 'table') '_applyJoinGapNow': ['Oui', 'Non'],
-        if (t['kind'] == 'zone') ...{
-          '_zoneAmendable': ['Non', 'Oui'],
-          'mainAisle': ['Non', 'Oui'],
+        if (hasPlanStyle(t)) ...{
           'zoneColor': zoneColors.keys.toList(),
           'zoneFill': zoneFills,
+        },
+        if (t['kind'] == 'zone') ...{
+          '_zoneAmendable': ['Non', 'Oui'],
+          'stage': ['Non', 'Oui'],
+          'mainAisle': ['Non', 'Oui'],
           if (parcoursAvailable(p!)) 'parcoursAccess': parcoursZoneAccess,
           if (parcoursAvailable(p!)) 'parcoursPassage': ['Non', 'Oui'],
         },
@@ -2814,13 +4032,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (t['kind'] == 'table') 'seating': ['Chaises', 'Bancs', 'Mixte'],
         if (t['kind'] == 'table') 'sides': seatingModes,
         if (t['kind'] == 'table') 'seatSide': seatingSideNames,
-        if (t['kind'] == 'door')
-          'opening': [
-            'Intérieur gauche',
-            'Intérieur droite',
-            'Extérieur gauche',
-            'Extérieur droite',
-          ],
+        if (t['kind'] == 'door') ...{
+          'opening': doorOpenings,
+          'doorPmr': ['Non', 'Oui'],
+        },
       },
     );
     if (v?['_seatEditor'] == true) {
@@ -2861,6 +4076,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (furnitureUse(t) != furnitureUse(v)) {
           changeFurnitureUsage(p!, {t['id'] as String}, furnitureUse(v));
         }
+        saveStageChoice(p!, v);
         rows(p!, 'items')[rows(p!, 'items').indexOf(t)] = v;
         if (applyGap && t['kind'] == 'table') {
           result = applyTableJoinGapLocally(p!, before, v['id'] as String);
@@ -2871,12 +4087,36 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> groupEdit([Json? g]) async {
+    final counts = g == null
+        ? (wheelchairs: 0, other: 0, companions: 0)
+        : reservationMobility(g);
+    MobilityCounts requested(Json values) => (
+      wheelchairs: values['_mobilityWheelchairs'] as int,
+      other: values['_mobilityOther'] as int,
+      companions: values['_mobilityCompanions'] as int,
+    );
+    final bookingModes = eventBookingModes(p!);
+    if (g != null &&
+        !bookingModes.contains(g['bookingKind'] ?? assignmentModes.first)) {
+      bookingModes.add(g['bookingKind'] ?? assignmentModes.first);
+    }
+    final defaultMode = bookingModes.contains(eventAssignmentMode(p!))
+        ? eventAssignmentMode(p!)
+        : bookingModes.first;
+    var openIndividuals = false;
+    final draftPreferences = g == null
+        ? <String, String>{}
+        : reservationPreferences(p!, g);
+    final draftPlaces = g == null
+        ? <String, String>{}
+        : reservationPlacePreferences(g);
+    bool editedPreferences = false;
     final v = await form(
       'Réservation',
       {
         'id': uid(),
         'bookingKind': g == null
-            ? eventAssignmentMode(p!)
+            ? defaultMode
             : g['bookingKind'] ?? assignmentModes.first,
         'standUnit': p!['standUnit'] ?? standUnits.first,
         'requestedTables': 1,
@@ -2895,6 +4135,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         'allergy': '',
         'needs': '',
         'companion': 'Non',
+        '_mobilityWheelchairs': counts.wheelchairs,
+        '_mobilityOther': counts.other,
+        '_mobilityCompanions': counts.companions,
         'alloc': <Json>[],
         'locked': false,
         'reserved': '',
@@ -2902,7 +4145,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       },
       {
         'bookingKind': 'Réservation pour',
-        'name': 'Référent / exposant',
+        'name': 'Nom du groupe ou du référent',
+        'count': 'Nombre de personnes',
         'contact': 'Contact (facultatif)',
         'email': 'Adresse e-mail (facultatif)',
         'phone': 'Téléphone (facultatif)',
@@ -2911,24 +4155,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         'requestedMetres': 'Mètres linéaires demandés',
         'requestedType': 'Modèle de table souhaité',
         'shareTable': 'Partager une table en mode métrage',
-        'count': 'Nombre de personnes',
         'childChairs':
             'Chaises enfant (stock encore disponible : ${max(0, childChairStock(p!) - reservedChildChairs(p!, exceptId: g?['id']))})',
         if (mealsEnabled(p!)) 'meal': 'Repas par défaut',
         if (mealsEnabled(p!)) 'allergy': 'Allergies (complément)',
-        'needs': 'Besoin de mobilité',
-        'companion': 'Accompagnant proche',
+        '_mobilityWheelchairs': 'Personnes en fauteuil roulant',
+        '_mobilityOther': 'Personnes avec un autre besoin de mobilité',
+        '_mobilityCompanions': 'Nombre d’accompagnants',
         'note': 'Note d’organisation (interne)',
       },
-      contextualContent: (values) => (values['needs'] ?? '').toString().isEmpty
+      contextualContent: (values) =>
+          ![
+            '_mobilityWheelchairs',
+            '_mobilityOther',
+          ].any((k) => (int.tryParse('${values[k]}') ?? 0) > 0)
           ? null
           : const Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text(
-                'Pour choisir précisément la place PMR à table, sélectionner la table puis définir ses Places adaptées. Pour un emplacement sans assise, ajouter un mobilier Emplacement PMR sur le plan : le groupe sera placé à proximité. Ces emplacements sont prioritaires à l’attribution et visibles sur le plan et ses exports. Sans emplacement défini, une place existante près d’une extrémité dégagée sera privilégiée.',
+                'Une place PMR peut réduire la capacité de la table. Pour réserver le dégagement avant l’attribution, sélectionnez une table puis « Places adaptées ». Après une modification, vérifiez les passages dans « Contrôles ».',
               ),
             ),
       fieldVisible: (values, key) {
+        if (key == 'bookingKind') return bookingModes.length > 1;
         final stand = values['bookingKind'] == assignmentModes[1];
         if ([
           'standUnit',
@@ -2953,7 +4202,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       },
       choices: {
         if (mealsEnabled(p!)) 'meal': List<String>.from(p!['meals']),
-        'bookingKind': assignmentModes,
+        'bookingKind': bookingModes,
         'standUnit': standUnits,
         'shareTable': ['Oui', 'Non'],
         'requestedType': [
@@ -2970,11 +4219,77 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               )
               .map((t) => t['id'] as String),
         ],
-        'needs': ['', 'Fauteuil', 'Autre mobilité'],
-        'companion': ['Non', 'Oui'],
       },
-      validate: (values) => childChairReservationError(p!, values),
-      integer: {'count', 'requestedTables', 'childChairs'},
+      validate: (values) =>
+          childChairReservationError(p!, values) ??
+          mobilityCountError(values['count'], requested(values)),
+      bookingForm: true,
+      advancedFields: {'note', 'allergy', 'meal'},
+      preferenceSection: (draft) => StatefulBuilder(
+        builder: (c, rebuild) => ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.compare_arrows),
+          title: const Text('Préférences de placement'),
+          subtitle: Text(
+            editedPreferences ||
+                    draftPreferences.isNotEmpty ||
+                    draftPlaces.isNotEmpty
+                ? '${draftPreferences.length + draftPlaces.length} souhait(s) de proximité ou d’éloignement'
+                : 'Rapprocher ou éloigner des groupes, choisir un accès ou une zone',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () async {
+            final preview = clone(draft);
+            preview['count'] =
+                int.tryParse('${preview['count']}')?.clamp(1, 10000) ?? 1;
+            if ('${preview['name']}'.trim().isEmpty) {
+              preview['name'] = 'la nouvelle réservation';
+            }
+            for (final key in [
+              '_mobilityWheelchairs',
+              '_mobilityOther',
+              '_mobilityCompanions',
+            ]) {
+              preview[key] = int.tryParse('${preview[key]}') ?? 0;
+            }
+            if (mobilityCountError(preview['count'], requested(preview)) ==
+                null) {
+              setReservationMobility(preview, requested(preview));
+            }
+            await proximityEdit(
+              preview,
+              onDraft: (groups, places) {
+                draftPreferences
+                  ..clear()
+                  ..addAll(groups);
+                draftPlaces
+                  ..clear()
+                  ..addAll(places);
+                editedPreferences = true;
+              },
+              initialGroups: draftPreferences,
+              initialPlaces: draftPlaces,
+            );
+            if (c.mounted) rebuild(() {});
+          },
+        ),
+      ),
+      individualSection: StatefulBuilder(
+        builder: (c, update) => CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Détailler les participants après enregistrement'),
+          value: openIndividuals,
+          onChanged: (value) => update(() => openIndividuals = value == true),
+        ),
+      ),
+      integer: {
+        'count',
+        'requestedTables',
+        'childChairs',
+        '_mobilityWheelchairs',
+        '_mobilityOther',
+        '_mobilityCompanions',
+      },
       numeric: {'requestedMetres'},
     );
     if (v != null) {
@@ -3000,8 +4315,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         return;
       }
       final previousCount = g?['count'] as int?;
+      final mobility = requested(v);
+      v.removeWhere((key, _) => key.startsWith('_mobility'));
       change(() {
         if (g == null) {
+          setReservationMobility(v, mobility);
           rows(p!, 'groups').add(v);
         } else {
           if ((g['bookingKind'] ?? assignmentModes.first) !=
@@ -3014,7 +4332,28 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             }
           }
           resizeReservation(v, v['count'], previousCount: g['count']);
+          setReservationMobility(v, mobility);
           rows(p!, 'groups')[rows(p!, 'groups').indexOf(g)] = v;
+        }
+        if (editedPreferences) {
+          final allowed = groupProximityTargets(
+            p!,
+            v,
+          ).map((i) => i['id']).toSet();
+          v['placeProximity'] = {
+            for (final e in draftPlaces.entries)
+              if (allowed.contains(e.key)) e.key: e.value,
+          };
+          for (final other in rows(p!, 'groups')) {
+            if (other['id'] != v['id']) {
+              setReservationPreference(
+                p!,
+                v,
+                other['id'],
+                draftPreferences[other['id']],
+              );
+            }
+          }
         }
       });
       if (previousCount != null && previousCount != v['count']) {
@@ -3027,16 +4366,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           'Effectif modifié : $previousCount → ${v['count']} personnes. $assigned attribuées, $remaining à placer.',
         );
       }
+      if (openIndividuals && mounted) await anonymousSeats(v);
     }
   }
 
-  Future<void> proximityEdit(Json group) async {
+  Future<void> proximityEdit(
+    Json group, {
+    Map<String, String>? initialGroups,
+    Map<String, String>? initialPlaces,
+    void Function(Map<String, String>, Map<String, String>)? onDraft,
+  }) async {
     final others = rows(
       p!,
       'groups',
     ).where((g) => g['id'] != group['id']).toList();
-    final draft = reservationPreferences(p!, group);
-    final placeDraft = reservationPlacePreferences(group);
+    final draft = initialGroups == null
+        ? reservationPreferences(p!, group)
+        : Map<String, String>.of(initialGroups);
+    final placeDraft = initialPlaces == null
+        ? reservationPlacePreferences(group)
+        : Map<String, String>.of(initialPlaces);
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -3140,13 +4489,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(c, true),
-              child: const Text('Enregistrer'),
+              child: Text(
+                onDraft == null ? 'Enregistrer' : 'Valider les souhaits',
+              ),
             ),
           ],
         ),
       ),
     );
     if (ok == true) {
+      if (onDraft != null) {
+        onDraft(draft, placeDraft);
+        return;
+      }
       change(() {
         final allowed = groupProximityTargets(
           p!,
@@ -3289,18 +4644,35 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     return;
                   }
                   sum += n;
-                  final old = (g['alloc'] as List)
-                      .where((a) => a['table'] == t['id'])
-                      .fold<int>(0, (s, a) => s + (a['count'] as int));
-                  if (n + occupancy(p!, t['id']) - old >
-                      effectiveCapacity(p!, t)) {
-                    update(() => error = '${t['label']} : capacité dépassée.');
-                    return;
-                  }
                 }
                 if (sum > g['count']) {
                   update(() => error = 'Effectif du groupe dépassé.');
                   return;
+                }
+                final trial = clone(p!);
+                final draft = rows(
+                  trial,
+                  'groups',
+                ).firstWhere((v) => v['id'] == g['id']);
+                draft['alloc'] = [
+                  for (final t in ts)
+                    if (int.parse(counts[t['id']]!.text) > 0)
+                      {
+                        'table': t['id'],
+                        'count': int.parse(counts[t['id']]!.text),
+                      },
+                ];
+                final geo = PlanGeometry(trial, rows(trial, 'items'));
+                for (final t in ts) {
+                  if (int.parse(counts[t['id']]!.text) == 0) continue;
+                  final available = geo.capacity(t);
+                  if (occupancy(trial, t['id']) > available) {
+                    update(
+                      () => error =
+                          '${t['label']} : capacité dépassée. $available places utilisables après prise en compte des besoins du groupe.',
+                    );
+                    return;
+                  }
                 }
                 Navigator.pop(c, true);
               },
@@ -3558,17 +4930,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final draft = clone(g);
     draft['seats'] = List<Json>.generate(
       g['count'],
-      (i) => i < (g['seats'] as List? ?? []).length
-          ? clone(g['seats'][i])
-          : !mealsEnabled(p!)
-          ? individualSeat(g, i)
-          : {
-              'number': i + 1,
-              'meal': g['meal'],
-              'need': '',
-              'allergy': mealsEnabled(p!) ? '' : g['allergy'] ?? '',
-              'companion': '',
-            },
+      (i) => individualSeat(g, i),
     );
     pruneIndividualPlaces(p!, draft);
     var revision = 0;
@@ -3584,7 +4946,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             child: Column(
               children: [
                 const Text(
-                  'Les noms sont facultatifs. Les personnes suivent les quantités attribuées aux tables ; un emplacement peut être précisé après attribution. Retirer une place réduit l’effectif.',
+                  'Les noms sont facultatifs. Les personnes suivent les quantités attribuées aux tables ; un emplacement peut être précisé après attribution. Retirer une place réduit le nombre de personnes.',
                 ),
                 if (placementError != null)
                   Text(
@@ -3626,7 +4988,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                     }
                                     if (await confirm(
                                       'Retirer la place anonyme ${i + 1} ?',
-                                      'L’effectif de ce groupe passera de ${draft['count']} à ${(draft['count'] as int) - 1}. Préférences de cette place retirées, liens d’accompagnant renumérotés. La modification reste annulable tant que vous ne cliquez pas Enregistrer.',
+                                      'Le nombre de personnes du groupe passera de ${draft['count']} à ${(draft['count'] as int) - 1}. Préférences de cette place retirées, liens d’accompagnant renumérotés. La modification reste annulable tant que vous ne cliquez pas Enregistrer.',
                                     )) {
                                       if (!c.mounted) return;
                                       update(() {
@@ -3863,6 +5225,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (ok == true) {
       change(() {
         resizeReservation(draft, draft['count']);
+        draft['needs'] = '';
+        draft['companion'] = 'Non';
         g.clear();
         g.addAll(draft);
       });
@@ -4048,6 +5412,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<List<Json>?> selectBackupEvents(
     List<Json> events, {
     required bool importing,
+    int roomCount = 0,
   }) {
     final chosen = <int>{
       for (var i = 0; i < events.length; i++)
@@ -4067,6 +5432,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               children: [
                 CheckboxListTile(
                   title: Text(importing ? 'Tout importer' : 'Tout sauvegarder'),
+                  subtitle: roomCount == 0
+                      ? null
+                      : Text(
+                          'La sauvegarde complète inclut également $roomCount salle(s) de la bibliothèque.',
+                        ),
                   value: chosen.length == events.length,
                   onChanged: (value) => update(() {
                     chosen.clear();
@@ -4117,7 +5487,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> saveImportedEvents(List<Json> events) async {
+  Future<void> saveImportedEvents(
+    List<Json> events, {
+    List<Json>? library,
+  }) async {
     final navigator = Navigator.of(context);
     final progress = DialogRoute<void>(
       context: context,
@@ -4136,7 +5509,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     navigator.push(progress);
     try {
       await pending;
-      await widget.store.saveEvents(events);
+      if (library == null) {
+        await widget.store.saveEvents(events);
+      } else {
+        await widget.store.saveLibrary(library, events: events);
+      }
     } finally {
       if (navigator.mounted && progress.isActive) {
         navigator.removeRoute(progress);
@@ -4159,9 +5536,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final events = projects
           .map((event) => clone(event['id'] == p!['id'] ? p! : event))
           .toList();
-      final chosen = await selectBackupEvents(events, importing: false);
+      final chosen = await selectBackupEvents(
+        events,
+        importing: false,
+        roomCount: widget.store.roomLibrary.length,
+      );
       if (chosen == null) return;
-      backup = eventBackup(chosen);
+      backup = eventBackup(
+        chosen,
+        library: chosen.length == events.length
+            ? widget.store.roomLibrary
+            : const [],
+      );
     }
     if (!mounted) return;
     var includePlan = true, includeSummary = true, includeCards = true;
@@ -4197,7 +5583,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         for (final v in [
                           'Organisation',
                           'Visiteurs',
-                          'Exposants',
+                          if (showsStands) 'Exposants',
                         ])
                           DropdownMenuItem(value: v, child: Text(v)),
                       ],
@@ -4359,11 +5745,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (path == null) return;
     try {
       if (action == 'Importer projet') {
-        final importedContents = await readImportContents(path);
+        final library = <Json>[];
+        final importedContents = await readImportContents(
+          path,
+          library: library,
+        );
         if (importedContents == null) return;
         final available = importedContents.cast<Json>();
         if (!mounted) return;
-        final chosen = await selectBackupEvents(available, importing: true);
+        final chosen = await selectBackupEvents(
+          available,
+          importing: true,
+          roomCount: library.length,
+        );
         if (chosen == null) return;
         if (!mounted) return;
         var complete = true,
@@ -4488,7 +5882,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           final imported = chosen
               .map((event) => clone(event)..['id'] = uid())
               .toList();
-          await saveImportedEvents(imported);
+          final withRooms =
+              library.isNotEmpty && chosen.length == available.length;
+          await saveImportedEvents(
+            imported,
+            library: withRooms
+                ? mergeRooms(widget.store.roomLibrary, library)
+                : null,
+          );
           if (!mounted) return;
           setState(() {
             projects.addAll(imported);
@@ -4547,6 +5948,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             planRows: planRows,
           );
           if (!mounted) return;
+          setState(
+            () => exportedPlans[snapshot['id']] = jsonEncode(snapshot).hashCode,
+          );
           await showDialog<void>(
             context: context,
             builder: (c) => KeyboardDialog(
@@ -4868,7 +6272,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         )) {
           return;
         }
-        change(() => applyCsvImport(p!, plan));
+        change(() => applyCsvImport(p!, plan), reason: 'Avant import CSV');
         toast('Réservations ajoutées.');
         return;
       }
@@ -4879,7 +6283,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         )) {
           return;
         }
-        change(() => p!['groups'] = incoming);
+        change(() => p!['groups'] = incoming, reason: 'Avant import CSV');
         toast('Réservations remplacées.');
         return;
       }
@@ -5011,6 +6415,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             plan,
             replace: mode == 'Remplacer réservations',
           ),
+          reason: 'Avant import CSV',
         );
       }
     } catch (e) {
@@ -5081,6 +6486,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget build(BuildContext context) => Focus(
     autofocus: true,
     onKeyEvent: (_, event) {
+      if (event is KeyDownEvent &&
+          page == 0 &&
+          p != null &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          (event.logicalKey == LogicalKeyboardKey.f11 ||
+              (focusPlan && event.logicalKey == LogicalKeyboardKey.escape))) {
+        togglePlanFocus();
+        return KeyEventResult.handled;
+      }
       if (isNavigationKey(event.logicalKey) &&
           page == 0 &&
           ModalRoute.of(context)?.isCurrent == true &&
@@ -5157,7 +6571,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         return Scaffold(
           appBar: AppBar(
             title: const Text('Sallunio'),
-            actions: [helpButton(), themeButton()],
+            actions: [guideButton(), helpButton(), themeButton()],
           ),
           bottomNavigationBar: Padding(
             padding: const EdgeInsets.all(8),
@@ -5171,6 +6585,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(loadError ?? 'Aucun événement'),
+                if (loadError == null)
+                  TextButton.icon(
+                    icon: const Icon(Icons.meeting_room_outlined),
+                    label: const Text('Mes salles'),
+                    onPressed: openEmptyLibrary,
+                  ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: createEvent,
@@ -5197,11 +6617,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       return Scaffold(
         appBar: AppBar(
           title: const Text('Sallunio'),
-          actions: [helpButton(), themeButton()],
+          actions: [guideButton(), helpButton(), themeButton()],
         ),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
+    if (focusPlan && page == 0) return immersivePlan();
     final review = planReview();
     final alerts = review.alerts;
     final geometry = review.geometry;
@@ -5265,11 +6686,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  TextButton.icon(
-                    onPressed: createEvent,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Événement'),
-                  ),
+                  if (MediaQuery.sizeOf(context).width < 900)
+                    IconButton(
+                      onPressed: createEvent,
+                      tooltip: 'Créer un événement',
+                      icon: const Icon(Icons.add),
+                    )
+                  else
+                    TextButton.icon(
+                      onPressed: createEvent,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Événement'),
+                    ),
                 ],
               ),
             ),
@@ -5316,7 +6744,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ),
           PopupMenuButton<String>(
             onSelected: (v) {
-              if (v == 'Récupérer une version précédente') {
+              if (v == 'Variantes du plan') {
+                manageVariants();
+              } else if (v == 'Récupérer une version précédente') {
                 showRecoveryCopies();
               } else if (v == 'Exporter CSV') {
                 csvExport();
@@ -5324,13 +6754,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 fileAction(v);
               }
             },
-            itemBuilder: (_) => [
-              'Exporter projet',
-              'Importer projet',
-              'Export PDF',
-              'Exporter CSV',
-              'Récupérer une version précédente',
-            ].map((v) => PopupMenuItem(value: v, child: Text(v))).toList(),
+            itemBuilder: (_) =>
+                [
+                      'Exporter projet',
+                      'Importer projet',
+                      'Export PDF',
+                      'Exporter CSV',
+                      'Variantes du plan',
+                      'Récupérer une version précédente',
+                    ]
+                    .map(
+                      (v) => PopupMenuItem(
+                        value: v,
+                        child: Text(switch (v) {
+                          'Exporter projet' => 'Sauvegarder une copie',
+                          'Importer projet' => 'Importer une sauvegarde',
+                          _ => v,
+                        }),
+                      ),
+                    )
+                    .toList(),
             child: const Padding(
               padding: EdgeInsets.all(16),
               child: Text('Fichiers ▾'),
@@ -5345,6 +6788,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             icon: Icon(eventReadOnly ? Icons.lock : Icons.lock_open),
           ),
           themeButton(),
+          guideButton(),
           helpButton(),
         ],
       ),
@@ -5353,9 +6797,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           NavigationRail(
             scrollable: true,
             trailingAtBottom: true,
-            extended: !focusPlan && MediaQuery.sizeOf(context).width >= 1150,
+            extended: MediaQuery.sizeOf(context).width >= 1150,
             minWidth: 112,
-            labelType: !focusPlan && MediaQuery.sizeOf(context).width >= 1150
+            labelType: MediaQuery.sizeOf(context).width >= 1150
                 ? NavigationRailLabelType.none
                 : NavigationRailLabelType.all,
             selectedIndex: page,
@@ -5394,15 +6838,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 icon: Icon(Icons.assignment_outlined),
                 label: Text('Attributions'),
               ),
+              const NavigationRailDestination(
+                icon: Icon(Icons.meeting_room_outlined),
+                label: Text('Mes salles'),
+              ),
             ],
-            trailing: focusPlan || MediaQuery.sizeOf(context).width < 1150
+            trailing: MediaQuery.sizeOf(context).width < 1150
                 ? null
                 : Padding(
                     padding: const EdgeInsets.all(16),
                     child: SizedBox(
                       width: 145,
                       child: Text(
-                        'V1 locale • hors ligne\n${saving ? 'En cours…' : status}',
+                        'Hors ligne\n${saving ? 'En cours…' : status}',
                         style: const TextStyle(fontSize: 11),
                       ),
                     ),
@@ -5431,14 +6879,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   Padding(
                     padding: const EdgeInsets.all(6),
                     child: Text(
-                      eventReadOnly ? 'Événement verrouillé — lecture seule' : 'Plan verrouillé — réservations et assignations modifiables',
+                      eventReadOnly ? 'Événement verrouillé — lecture seule' : 'Plan verrouillé — réservations et attributions modifiables',
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.primary,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
-                if (!focusPlan || page != 0) workspaceCounters(stats),
+                if (widget.store.guidanceEnabled && page == 0)
+                  preparationSuggestion(),
+                if (page != 6) workspaceCounters(stats),
                 Expanded(
                   child: ExcludeFocus(
                     excluding: eventReadOnly && [1, 2, 5].contains(page),
@@ -5450,6 +6900,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         2 => reservations(reservationPreferenceChecks(p!)),
                         3 => controls(),
                         5 => attributions(),
+                        6 => libraryPage(),
                         _ => events(),
                       },
                     ),
@@ -5680,7 +7131,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Les éléments verrouillés sont conservés sauf si la case est cochée. Retirer une pièce de mobilier retire aussi ses assignations, même verrouillées. L’inventaire de mobilier est toujours conservé. Annuler permet de revenir en arrière après l’opération.',
+                      'Les éléments verrouillés sont conservés sauf si la case est cochée. Retirer une pièce de mobilier retire aussi ses attributions, même verrouillées. L’inventaire de mobilier est toujours conservé. Annuler permet de revenir en arrière après l’opération.',
                     ),
                   ],
                 ),
@@ -5725,6 +7176,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     arrangementDialogOpen = true;
     try {
       var corner = p!['arrangementCorner'] ?? arrangementCorners.first;
+      var lotoDirection = lotoChoice(p!);
       final available = parcoursAvailable(p!);
       var chosenArea = zoneId ?? '';
       if ((chosenArea == layoutOutside &&
@@ -5749,25 +7201,80 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               )
               .map(layoutModelKey)
               .toSet();
-      var mode =
-          p!['arrangementMode'] == 'Oblique' &&
-              tables(p!).any((t) => t['kind'] == 'table')
-          ? 'Oblique'
-          : p!['arrangementMode'] == 'Scène' &&
-                tables(p!)
-                    .any((t) => ['chair', 'bench', 'pmr'].contains(t['kind']))
-          ? 'Scène'
-          : available && p!['arrangementMode'] == 'Parcours'
-          ? 'Parcours'
-          : 'Standard';
+      String mode = p!['arrangementMode'] ?? 'Standard';
+      List<Json> selection = [];
+      bool hasTables = false, seated = false, audience = false, stands = false;
+      void refreshScope({bool reset = false}) {
+        final scoped = movableLayoutItems(p!, chosenArea);
+        final keys = scoped.map(layoutModelKey).toSet();
+        chosenModels = chosenModels.intersection(keys);
+        if (reset && chosenModels.isEmpty) {
+          chosenModels = scoped
+              .where((t) => t['kind'] != 'other')
+              .map(layoutModelKey)
+              .toSet();
+        }
+        selection = scoped
+            .where((t) => chosenModels.contains(layoutModelKey(t)))
+            .toList();
+        hasTables = selection.any((t) => t['kind'] == 'table');
+        seated = selection.any(
+          (t) => t['kind'] == 'table' && furnitureUse(t) == furnitureUses.first,
+        );
+        audience = selection.any(
+          (t) => ['chair', 'bench', 'pmr'].contains(t['kind']),
+        );
+        stands =
+            available &&
+            selection.any(
+              (t) => t['kind'] == 'table' && t['usage'] != 'Places assises',
+            );
+        if (!(mode == 'Standard' ||
+            mode == 'Scène' && audience ||
+            mode == 'Oblique' && hasTables ||
+            mode == 'Parcours' && stands)) {
+          mode = 'Standard';
+        }
+      }
+
       final remembered = layoutSavedSettings(p!, {'area': chosenArea});
+      final aisleZones = rows(p!, 'items').where(canAlignAlongZone).toList();
+      String savedAisle(Map settings) =>
+          aisleZones.any((z) => z['id'] == settings['arrangementAisle'])
+          ? settings['arrangementAisle'] as String
+          : '';
+      var aisle = savedAisle(remembered);
+      final comfort = eventComfort(p!);
+      bool hasMobility() =>
+          eventHasPmr(p!) || selection.any((t) => adaptedPlaces(t).isNotEmpty);
+      bool? sharedChoice =
+          p!['comfort']?['sharedClearance'] as bool? ??
+          (p!['layoutSelection']?['sharedClearance'] as bool?);
+      bool sharedEnabled() =>
+          sharedChoice ?? (aisle.isNotEmpty && hasMobility());
+      var compactWall = comfort['compactChairWall'] == true;
+      var pmrGap = number(comfort['sharedPmrGap']);
+      final minGap = max(.1, number(comfort['sharedGap']));
+      String distanceLabel(double value) =>
+          '${value.toStringAsFixed(2).replaceAll('.', ',')} m';
+      double exampleDistance() {
+        final depths =
+            number(comfort['seatDepth']) + number(comfort['pmrDepth']);
+        return sharedEnabled()
+            ? depths + pmrGap
+            : max(
+                number(comfort['tableGap']),
+                depths + number(comfort['pmrAisleWidth']),
+              );
+      }
+
       if (remembered['mode'] is String) {
         mode = remembered['mode'];
       }
-      final compatibleModels = layoutModelsForMode(p!, chosenArea, mode);
-      if (chosenModels.intersection(compatibleModels).isEmpty) {
-        chosenModels = compatibleModels;
-      }
+      var previousRouteError = mode == 'Parcours' && chosenArea.isEmpty
+          ? parcoursFurnitureError(p!)
+          : null;
+      refreshScope(reset: true);
       final settings = remembered['parcoursSettings'] as Map? ?? {};
       var orientation = settings['orientation'] ?? parcoursOrientations.first;
       var closure = settings['closure'] ?? parcoursClosures.first;
@@ -5782,6 +7289,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           .map((i) => i['id'] as String)
           .toSet();
       final exhibitorGap = eventExhibitorGap(p!);
+      var byGoal = false;
       final route = DialogRoute<bool>(
         context: context,
         builder: (c) => StatefulBuilder(
@@ -5789,7 +7297,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             title: const Text('Disposition automatique'),
             content: SizedBox(
               width: 460,
-              child: SingleChildScrollView(
+              height: wizardPageHeight,
+              child: WizardScroll(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -5797,271 +7306,414 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       chosenArea,
                       chosenModels,
                       (area, models) => update(() {
-                        if (chosenArea != area) {
+                        final changedArea = chosenArea != area;
+                        if (changedArea) {
                           final saved = layoutSavedSettings(p!, {'area': area});
-                          {
-                            mode = saved['mode'] as String? ?? mode;
-                            final route =
-                                saved['parcoursSettings'] as Map? ?? {};
-                            orientation = route['orientation'] ?? orientation;
-                            closure = route['closure'] ?? closure;
-                            circulation = route['circulation'] ?? circulation;
-                            wallLayout = route['wallLayout'] ?? wallLayout;
-                            wall = saved['wallSupport'] ?? wall;
-                          }
+                          mode = saved['mode'] as String? ?? mode;
+                          final route = saved['parcoursSettings'] as Map? ?? {};
+                          orientation = route['orientation'] ?? orientation;
+                          closure = route['closure'] ?? closure;
+                          circulation = route['circulation'] ?? circulation;
+                          wallLayout = route['wallLayout'] ?? wallLayout;
+                          wall = saved['wallSupport'] ?? wall;
+                          aisle = savedAisle(saved);
                         }
                         chosenArea = area;
                         chosenModels = models;
+                        refreshScope(reset: changedArea);
+                        previousRouteError = null;
                       }),
                       expanded: zoneId != null,
                     ),
-                    const Text(
-                      '3. Quelle disposition ?',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    if (available || tables(p!).isNotEmpty)
-                      DropdownButtonFormField<String>(
-                        key: ValueKey('layout-mode-$chosenArea-$mode'),
-                        initialValue: mode,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Mode de disposition',
+                    if (hasTables || audience)
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '3. Quelle disposition ?',
+                          style: TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: 'Standard',
-                            child: Text('Standard'),
-                          ),
-                          if (tables(p!).any((t) => t['kind'] == 'table'))
-                            const DropdownMenuItem(
-                              value: 'Oblique',
-                              child: Text('Tables en oblique'),
-                            ),
-                          if (available)
-                            const DropdownMenuItem(
-                              value: 'Parcours',
-                              child: Text('Parcours des exposants en S'),
-                            ),
-                          if (tables(p!).any(
-                            (t) =>
-                                ['chair', 'bench', 'pmr'].contains(t['kind']),
-                          ))
-                            const DropdownMenuItem(
-                              value: 'Scène',
-                              child: Text('Sièges face à une scène'),
-                            ),
-                        ],
-                        onChanged: (value) => update(() {
-                          mode = value!;
-                          chosenModels = layoutModelsForMode(
-                            p!,
-                            chosenArea,
-                            mode,
-                          );
+                      ),
+                    const SizedBox(height: 8),
+                    if (selection.isEmpty)
+                      const Text(
+                        'Aucun mobilier à disposer. Cochez un modèle mobile ou choisissez une autre zone.',
+                      )
+                    else if (hasTables || audience)
+                      _PlanChoices(
+                        {
+                          'Standard': 'Standard',
+                          if (hasTables) 'Oblique': 'Tables en oblique',
+                          if (stands) 'Parcours': 'Parcours des exposants en S',
+                          if (audience) 'Scène': 'Sièges face à une scène',
+                        },
+                        mode,
+                        (value) => update(() {
+                          previousRouteError = null;
+                          mode = value;
                         }),
                       ),
-                    DropdownButtonFormField<String>(
-                      key: ValueKey('layout-support-$chosenArea-$wall'),
-                      initialValue: wall,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText:
-                            chosenArea != '' && chosenArea != layoutOutside
-                            ? 'Appui sur les limites de la zone'
-                            : 'Appui sur les murs de la salle',
-                      ),
-                      items: wallModes
-                          .map(
-                            (value) => DropdownMenuItem(
-                              value: value,
-                              child: Text(supportChoiceLabel(value)),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) => update(() => wall = value!),
-                    ),
-                    const SizedBox(height: 12),
-                    if (mode == 'Standard')
-                      DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: corner,
-                        decoration: const InputDecoration(
-                          labelText: 'Point de départ',
-                        ),
-                        items: arrangementCorners
-                            .map(
-                              (value) => DropdownMenuItem(
-                                value: value,
-                                child: Text(value),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (value) => update(() => corner = value),
-                      ),
-                    if (mode == 'Parcours') ...[
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        initialValue: circulation,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Type de parcours',
-                        ),
-                        items: parcoursCirculations
-                            .map(
-                              (v) => DropdownMenuItem(
-                                value: v,
-                                child: Text('Parcours ${v.toLowerCase()}'),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) => update(() => circulation = v!),
-                      ),
-                      const SizedBox(height: 8),
+                    if (mode != 'Standard' && audience && hasTables)
                       Text(
-                        circulation == 'Fermé'
-                            ? 'Chemin imposé : tous les exposants doivent être visités, sans raccourci. Si les tables et les appuis ne permettent pas de fermer le passage, le calcul le signale.'
-                            : 'Circulation libre : disposition optimisée, avec des raccourcis possibles entre les allées.',
+                        mode == 'Scène'
+                            ? 'Les tables resteront en place.'
+                            : 'Les sièges indépendants resteront en place.',
                       ),
-                      const SizedBox(height: 12),
-                      const Text('Plan actuel — choisir les zones à desservir'),
-                      const SizedBox(height: 8),
-                      ParcoursSnapshot(
-                        project: snapshot,
-                        selected: selectedZones,
-                        onToggle: (id) => update(() {
-                          if (!selectedZones.add(id)) selectedZones.remove(id);
-                        }),
-                      ),
-                      const SizedBox(height: 8),
-                      ...rows(snapshot, 'items')
-                          .where((i) => i['kind'] == 'zone')
-                          .map(
-                            (zone) => CheckboxListTile(
-                              key: ValueKey('parcours-zone-${zone['id']}'),
-                              dense: true,
+                    if (selection.isNotEmpty) ...[
+                      if (mode == 'Standard' && seated && lotoStage(p!) != null)
+                        lotoDirectionPicker(
+                          p!,
+                          lotoDirection,
+                          (v) => update(() => lotoDirection = v),
+                        ),
+                      ExpansionTile(
+                        key: ValueKey('layout-advanced-$mode'),
+                        tilePadding: EdgeInsets.zero,
+                        title: const Text('Réglages avancés'),
+                        subtitle: Text(
+                          mode == 'Standard'
+                              ? '$corner · Appui : ${supportChoiceLabel(wall)}'
+                              : 'Appui : ${supportChoiceLabel(wall)}',
+                        ),
+                        children: [
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<String>(
+                            key: ValueKey('layout-support-$chosenArea-$wall'),
+                            initialValue: wall,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText:
+                                  chosenArea != '' &&
+                                      chosenArea != layoutOutside
+                                  ? 'Appui sur les limites de la zone'
+                                  : 'Appui sur les murs de la salle',
+                            ),
+                            items: wallModes
+                                .map(
+                                  (value) => DropdownMenuItem(
+                                    value: value,
+                                    child: Text(supportChoiceLabel(value)),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (value) => update(() => wall = value!),
+                          ),
+                          const SizedBox(height: 12),
+                          if (mode == 'Standard')
+                            DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: corner,
+                              decoration: const InputDecoration(
+                                labelText: 'Point de départ',
+                              ),
+                              items: arrangementCorners
+                                  .map(
+                                    (value) => DropdownMenuItem(
+                                      value: value,
+                                      child: Text(value),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (value) =>
+                                  update(() => corner = value),
+                            ),
+                          if (mode == 'Standard' &&
+                              aisleZones.isNotEmpty &&
+                              hasTables) ...[
+                            const SizedBox(height: 12),
+                            DropdownButtonFormField<String>(
+                              key: ValueKey('layout-aisle-$chosenArea-$aisle'),
+                              initialValue: aisle,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Aligner les tables le long d’une allée',
+                              ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: '',
+                                  child: Text('Sans alignement'),
+                                ),
+                                for (final z in aisleZones)
+                                  DropdownMenuItem(
+                                    value: z['id'] as String,
+                                    child: Text(
+                                      '${z['label']}',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (value) =>
+                                  update(() => aisle = value ?? ''),
+                            ),
+                            if (aisle.isNotEmpty)
+                              const Text(
+                                'Les colonnes partent des deux bords de la zone vers les murs. Les côtés autorisés peuvent toucher l’allée. Le mobilier restant est placé dans l’espace disponible.',
+                              ),
+                          ],
+                          if (mode == 'Standard' && seated) ...[
+                            SwitchListTile(
+                              key: const ValueKey('layout-shared-clearance'),
                               contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                (zone['label'] ?? '').toString().trim().isEmpty
-                                    ? 'Zone sans libellé'
-                                    : zone['label'],
+                              title: const Text(
+                                'Dégagement partagé entre tables',
                               ),
                               subtitle: Text(
-                                zone['zoneFill'] == 'Invisible'
-                                    ? 'Zone invisible dans le plan'
-                                    : 'Passage le long d’un bord accessible',
+                                sharedEnabled()
+                                    ? 'Sans circulation entre les rangées. Vérifiez que chacun peut manœuvrer à tour de rôle.'
+                                    : 'Une allée de circulation est ajoutée entre les assises.',
                               ),
-                              value: selectedZones.contains(zone['id']),
-                              onChanged: (v) => update(() {
-                                if (v == true) {
-                                  selectedZones.add(zone['id']);
-                                } else {
-                                  selectedZones.remove(zone['id']);
-                                }
-                              }),
+                              value: sharedEnabled(),
+                              onChanged: (v) => update(() => sharedChoice = v),
                             ),
-                          ),
-                      const Text(
-                        'Les zones cochées sont desservies par leur bord, sans table contre elles. Les autres restent hors des étapes du parcours. Les allées traversables se règlent dans les propriétés de la zone.',
-                      ),
-                      ...rows(snapshot, 'items')
-                          .where(
-                            (zone) =>
-                                zone['kind'] == 'zone' &&
-                                zone['zoneFill'] == 'Invisible',
-                          )
-                          .map(
-                            (zone) => SwitchListTile(
-                              key: ValueKey('parcours-passage-${zone['id']}'),
-                              dense: true,
+                            SwitchListTile(
+                              key: const ValueKey('layout-compact-wall'),
                               contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                'Allée traversable : ${(zone['label'] ?? '').toString().trim().isEmpty ? 'zone sans libellé' : zone['label']}',
+                              title: const Text(
+                                'Sans allée derrière les chaises côté mur',
                               ),
-                              subtitle: const Text(
-                                'Tables interdites, visiteurs autorisés',
+                              subtitle: Text(
+                                compactWall
+                                    ? 'Recul de ${distanceLabel(chairWallDistance({'comfort': comfort}))} pour une chaise ordinaire. Passage PMR conservé.'
+                                    : 'Une allée reste libre derrière les chaises côté mur.',
                               ),
-                              value: zone['parcoursPassage'] == 'Oui',
-                              onChanged: (value) => update(
-                                () => zone['parcoursPassage'] = value
-                                    ? 'Oui'
-                                    : 'Non',
+                              value: compactWall,
+                              onChanged: (v) => update(() => compactWall = v),
+                            ),
+                            if (sharedEnabled())
+                              Row(
+                                children: [
+                                  const Expanded(
+                                    child: Text(
+                                      'Dégagement libre avec fauteuil',
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Réduire de 5 cm',
+                                    onPressed: pmrGap <= minGap
+                                        ? null
+                                        : () => update(
+                                            () => pmrGap = max(
+                                              minGap,
+                                              (pmrGap * 100 - 5).round() / 100,
+                                            ),
+                                          ),
+                                    icon: const Icon(Icons.remove),
+                                  ),
+                                  Text(distanceLabel(pmrGap)),
+                                  IconButton(
+                                    tooltip: 'Augmenter de 5 cm',
+                                    onPressed: pmrGap >= 3
+                                        ? null
+                                        : () => update(
+                                            () => pmrGap = min(
+                                              3.0,
+                                              (pmrGap * 100 + 5).round() / 100,
+                                            ),
+                                          ),
+                                    icon: const Icon(Icons.add),
+                                  ),
+                                ],
+                              ),
+                            Text(
+                              'Fauteuil face à une chaise · ${distanceLabel(exampleDistance())} minimum entre les bords des tables',
+                              style: Theme.of(c).textTheme.titleSmall,
+                            ),
+                            const Text(
+                              'Réglage de l’événement, également disponible dans Confort.',
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (mode == 'Parcours') ...[
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          initialValue: circulation,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Type de parcours',
+                          ),
+                          items: parcoursCirculations
+                              .map(
+                                (v) => DropdownMenuItem(
+                                  value: v,
+                                  child: Text('Parcours ${v.toLowerCase()}'),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) => update(() => circulation = v!),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          circulation == 'Fermé'
+                              ? 'Chemin imposé : tous les exposants doivent être visités, sans raccourci. Si les tables et les appuis ne permettent pas de fermer le passage, le calcul le signale.'
+                              : 'Circulation libre : disposition optimisée, avec des raccourcis possibles entre les allées.',
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Plan actuel — choisir les zones à desservir',
+                        ),
+                        const SizedBox(height: 8),
+                        ParcoursSnapshot(
+                          project: snapshot,
+                          selected: selectedZones,
+                          onToggle: (id) => update(() {
+                            if (!selectedZones.add(id)) {
+                              selectedZones.remove(id);
+                            }
+                          }),
+                        ),
+                        const SizedBox(height: 8),
+                        ...rows(snapshot, 'items')
+                            .where((i) => i['kind'] == 'zone')
+                            .map(
+                              (zone) => CheckboxListTile(
+                                key: ValueKey('parcours-zone-${zone['id']}'),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  (zone['label'] ?? '')
+                                          .toString()
+                                          .trim()
+                                          .isEmpty
+                                      ? 'Zone sans libellé'
+                                      : zone['label'],
+                                ),
+                                subtitle: Text(
+                                  zone['zoneFill'] == 'Invisible'
+                                      ? 'Zone invisible dans le plan'
+                                      : 'Passage le long d’un bord accessible',
+                                ),
+                                value: selectedZones.contains(zone['id']),
+                                onChanged: (v) => update(() {
+                                  if (v == true) {
+                                    selectedZones.add(zone['id']);
+                                  } else {
+                                    selectedZones.remove(zone['id']);
+                                  }
+                                }),
                               ),
                             ),
+                        const Text(
+                          'Les zones cochées sont desservies par leur bord, sans table contre elles. Les autres restent hors des étapes du parcours. Les allées traversables se règlent dans les propriétés de la zone.',
+                        ),
+                        ...rows(snapshot, 'items')
+                            .where(
+                              (zone) =>
+                                  zone['kind'] == 'zone' &&
+                                  zone['zoneFill'] == 'Invisible',
+                            )
+                            .map(
+                              (zone) => SwitchListTile(
+                                key: ValueKey('parcours-passage-${zone['id']}'),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  'Allée traversable : ${(zone['label'] ?? '').toString().trim().isEmpty ? 'zone sans libellé' : zone['label']}',
+                                ),
+                                subtitle: const Text(
+                                  'Tables interdites, visiteurs autorisés',
+                                ),
+                                value: zone['parcoursPassage'] == 'Oui',
+                                onChanged: (value) => update(
+                                  () => zone['parcoursPassage'] = value
+                                      ? 'Oui'
+                                      : 'Non',
+                                ),
+                              ),
+                            ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          initialValue: orientation,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Orientation des rangées',
                           ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        initialValue: orientation,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Orientation des rangées',
+                          items: parcoursOrientations
+                              .map(
+                                (v) =>
+                                    DropdownMenuItem(value: v, child: Text(v)),
+                              )
+                              .toList(),
+                          onChanged: (v) => update(() => orientation = v!),
                         ),
-                        items: parcoursOrientations
-                            .map(
-                              (v) => DropdownMenuItem(value: v, child: Text(v)),
-                            )
-                            .toList(),
-                        onChanged: (v) => update(() => orientation = v!),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        key: const ValueKey('parcours-gap-info'),
-                        'Espace exposants dos à dos : ${exhibitorGap.toStringAsFixed(2).replaceAll('.', ',')} m — réglé dans Confort de l’événement.',
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        initialValue: closure,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Tables de fermeture',
+                        const SizedBox(height: 12),
+                        Text(
+                          key: const ValueKey('parcours-gap-info'),
+                          'Espace exposants dos à dos : ${exhibitorGap.toStringAsFixed(2).replaceAll('.', ',')} m — réglé dans Confort de l’événement.',
                         ),
-                        items: parcoursClosures
-                            .map(
-                              (v) => DropdownMenuItem(value: v, child: Text(v)),
-                            )
-                            .toList(),
-                        onChanged: (v) => update(() => closure = v!),
-                      ),
-                      const SizedBox(height: 12),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        initialValue: wallLayout,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Appui des rangées',
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          initialValue: closure,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Tables de fermeture',
+                          ),
+                          items: parcoursClosures
+                              .map(
+                                (v) =>
+                                    DropdownMenuItem(value: v, child: Text(v)),
+                              )
+                              .toList(),
+                          onChanged: (v) => update(() => closure = v!),
                         ),
-                        items: parcoursWallLayouts
-                            .map(
-                              (v) => DropdownMenuItem(value: v, child: Text(v)),
-                            )
-                            .toList(),
-                        onChanged: (v) => update(() => wallLayout = v!),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Avec une seule entrée, les rangées alternées et une rangée de liaison imposent une boucle sans demi-tour. Un appui au mur autorisé ferme les raccourcis ; les assises et le passage de retour gardent leur espace.',
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Tables rectangulaires ou carrées, pivotées sans redimensionnement. Les exposants se placent dans les îlots fermés. Le passage visiteurs reste celui du plan. Les positions fixées et les tables de service sont conservées.',
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Entre les rangées : la longueur de la table de bout doit correspondre à l’espace choisi pour fermer sans trou. À l’extérieur : elle doit couvrir cet espace. Une fermeture est omise si le mur ferme déjà le bout.',
-                      ),
+                        const SizedBox(height: 12),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          initialValue: wallLayout,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Appui des rangées',
+                          ),
+                          items: parcoursWallLayouts
+                              .map(
+                                (v) =>
+                                    DropdownMenuItem(value: v, child: Text(v)),
+                              )
+                              .toList(),
+                          onChanged: (v) => update(() => wallLayout = v!),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Avec une seule entrée, les rangées alternées et une rangée de liaison imposent une boucle sans demi-tour. Un appui au mur autorisé ferme les raccourcis ; les assises et le passage de retour gardent leur espace.',
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Tables rectangulaires ou carrées, pivotées sans redimensionnement. Les exposants se placent dans les îlots fermés. Le passage visiteurs reste celui du plan. Les positions fixées et les tables de service sont conservées.',
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Entre les rangées : la longueur de la table de bout doit correspondre à l’espace choisi pour fermer sans trou. À l’extérieur : elle doit couvrir cet espace. Une fermeture est omise si le mur ferme déjà le bout.',
+                        ),
+                      ],
                     ],
                   ],
                 ),
               ),
             ),
             actions: [
+              if (rows(
+                p!,
+                'types',
+              ).any((t) => t['enabled'] == true && goalKind(p!, t) >= 0))
+                TextButton.icon(
+                  icon: const Icon(Icons.flag_outlined),
+                  label: const Text('Objectifs et zones'),
+                  onPressed: () {
+                    byGoal = true;
+                    Navigator.pop(c, false);
+                  },
+                ),
+
               TextButton(
                 onPressed: () => Navigator.pop(c, false),
                 child: const Text('Annuler'),
               ),
               FilledButton(
-                onPressed: () {
-                  Navigator.pop(c, true);
-                },
+                onPressed: selection.isEmpty
+                    ? null
+                    : () {
+                        Navigator.pop(c, true);
+                      },
                 child: const Text('Disposer'),
               ),
             ],
@@ -6070,10 +7722,43 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       );
       final accepted = await Navigator.of(context).push(route);
       await route.completed;
+      if (byGoal && mounted) {
+        await goalPlanner(zoneId: chosenArea == '' ? null : chosenArea);
+        return;
+      }
       if (accepted != true || !mounted) return;
+      if (previousRouteError != null && mode == 'Standard') {
+        final useStandard = await showDialog<bool>(
+          context: context,
+          builder: (c) => KeyboardDialog(
+            title: const Text('Parcours impossible'),
+            content: SingleChildScrollView(child: Text(previousRouteError!)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Fermer'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('Essayer la disposition standard'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || useStandard != true) return;
+      }
+      if (mode != 'Standard') {
+        chosenModels =
+            chosenModels.intersection(
+              layoutModelsForMode(p!, chosenArea, mode),
+            )..addAll(
+              selection.where((t) => t['kind'] == 'other').map(layoutModelKey),
+            );
+      }
       final layoutSelection = <String, dynamic>{
         'area': chosenArea,
         'models': chosenModels.toList(),
+        if (mode == 'Standard' && seated) 'sharedClearance': sharedEnabled(),
         'previousMode': p!['arrangementMode'] ?? 'Standard',
         'wallSupport': wall,
       };
@@ -6090,6 +7775,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final draft = clone(p!);
       draft['layoutSelection'] = layoutSelection;
       draft['arrangementCorner'] = corner;
+      if (mode == 'Standard' && seated && lotoStage(draft) != null) {
+        draft['lotoDirection'] = lotoDirection;
+      }
+      draft['arrangementAisle'] = hasTables ? aisle : '';
+      if (mode == 'Standard' &&
+          seated &&
+          (compactWall ||
+              sharedEnabled() ||
+              draft['comfort'] != null && sharedChoice != null)) {
+        draft['comfort'] = {
+          ...comfort,
+          'sharedClearance': sharedEnabled(),
+          'compactChairWall': compactWall,
+          'sharedPmrGap': pmrGap,
+        };
+      }
       draft['arrangementMode'] = mode;
       draft['wallSupport'] = wall;
       if (mode == 'Parcours' && parcoursFurnitureError(draft) != null) {
@@ -6134,36 +7835,25 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         };
       }
       setState(() => arranging = true);
-      final progress = DialogRoute<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const PopScope(
-          canPop: false,
-          child: KeyboardDialog(
-            content: Row(
-              children: [
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(),
-                ),
-                SizedBox(width: 16),
-                Expanded(child: Text('Disposition en cours…')),
-              ],
-            ),
-          ),
-        ),
-      );
-      unawaited(Navigator.of(context).push(progress));
       try {
-        final result = await (widget.arrangementRunner ?? arrangeInBackground)(
+        final result = await _placementDialog(
+          context,
+          'Disposition en cours…',
+          'arrange',
           draft,
+          runner: widget.arrangementRunner,
         );
-        if (!mounted) return;
+        if (result == null || !mounted || planReadOnly) return;
+        if (!await reviewLayout(
+          result,
+          comparisonSource: mode == 'Standard' ? draft : null,
+        )) {
+          return;
+        }
         change(() {
           p!.clear();
           p!.addAll(result);
-        });
+        }, reason: 'Avant disposition automatique');
         final failed = tables(p!).where((t) => unplacedTable(p!, t)).length;
         toast(
           failed == 0
@@ -6182,7 +7872,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           );
         }
       } finally {
-        if (progress.isActive) progress.navigator?.removeRoute(progress);
         if (mounted) setState(() => arranging = false);
       }
     } finally {
@@ -6234,8 +7923,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       item['x'] = number(dragOrigins[item['id']]!['x']) + dx;
       item['y'] = number(dragOrigins[item['id']]!['y']) + dy;
     }
-    final snap = magnetismEnabled && !HardwareKeyboard.instance.isAltPressed
-        ? magneticSnap(p!, dragOrigins.keys.toSet())
+    final snap = snapActive
+        ? magneticSnap(p!, dragOrigins.keys.toSet(), threshold: snapThreshold)
         : const MagneticSnap();
     for (final item in moving) {
       item['x'] = max(0.0, number(item['x']) + snap.dx);
@@ -6245,28 +7934,53 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     dragPreview.value = Offset(dx + snap.dx, dy + snap.dy);
   }
 
-  Widget toolFace(IconData icon, {bool active = false, bool enabled = true}) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-        color: active ? colors.primaryContainer : colors.surface,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(
-          color: active ? colors.primary : colors.outlineVariant,
+  Iterable<Widget> tableMarkerWidgets(
+    Json item,
+    PlanGeometry geometry,
+    double scale,
+    Map<String, Color> colors,
+  ) sync* {
+    final names = tableMarkers(p!, item['id']);
+    const pmr = 'Mobilité / PMR';
+    final positions = names.contains(pmr)
+        ? pmrMarkerPositions(p!, item, geometry, scale)
+        : <int, Point<double>>{};
+    if (positions.isNotEmpty) names.remove(pmr);
+    final w = number(item['w']) * scale, h = number(item['h']) * scale;
+    var x = 9.0, y = h - 8;
+    for (final name in names) {
+      while (positions.values.any((pt) => pt.distanceTo(Point(x, y)) < 13)) {
+        x += 15;
+        if (x + 6 > w) {
+          x = 9;
+          y -= 14;
+        }
+      }
+      yield Positioned(
+        left: x - 6,
+        top: y - 6,
+        child: Tooltip(
+          message: name,
+          child: PlanMarker(name: name, color: colors[name]!),
         ),
-      ),
-      child: Icon(
-        icon,
-        size: 21,
-        color: !enabled
-            ? colors.onSurface.withValues(alpha: .35)
-            : active
-            ? colors.onPrimaryContainer
-            : colors.onSurface,
-      ),
-    );
+      );
+      x += 15;
+      if (x + 6 > w) {
+        x = 9;
+        y -= 14;
+      }
+    }
+    for (final entry in positions.entries) {
+      yield Positioned(
+        key: ValueKey('pmr-marker-${item['id']}-${entry.key}'),
+        left: entry.value.x - 6,
+        top: entry.value.y - 6,
+        child: Tooltip(
+          message: '$pmr · Place ${entry.key + 1}',
+          child: PlanMarker(name: pmr, color: colors[pmr]!),
+        ),
+      );
+    }
   }
 
   Widget planTool(
@@ -6275,30 +7989,35 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     String label,
     VoidCallback? callback, {
     bool active = false,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 3),
-    child: SizedBox(
-      width: 38,
-      height: 38,
-      child: IconButton(
+  }) {
+    final enabled =
+        callback != null &&
+        (!planReadOnly ||
+            ['magnet', 'measure', 'center', 'plan-lock'].contains(id)) &&
+        !(id == 'plan-lock' && eventReadOnly);
+    return _ToolControl(
+      key: ValueKey('plan-control-$id'),
+      label: toolNamesVisible
+          ? (id == 'plan-lock' ? 'Verrouillage' : _toolNames[id])
+          : null,
+      icon: icon,
+      active: active,
+      enabled: enabled,
+      builder: (face, _) => IconButton(
         key: ValueKey('plan-tool-$id'),
         tooltip: label,
-        onPressed:
-            planReadOnly &&
-                !['magnet', 'measure', 'center', 'plan-lock'].contains(id)
-            ? null
-            : id == 'plan-lock' && eventReadOnly
-            ? null
-            : callback,
+        onPressed: enabled
+            ? () {
+                closeAdvancedTools();
+                callback();
+              }
+            : null,
         isSelected: active,
         padding: EdgeInsets.zero,
-        style: IconButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-        ),
-        icon: toolFace(icon, active: active, enabled: callback != null),
+        icon: face,
       ),
-    ),
-  );
+    );
+  }
 
   Widget planMenu(
     String id,
@@ -6307,20 +8026,35 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     List<PopupMenuEntry<String>> entries,
     ValueChanged<String> onSelected, {
     bool active = false,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 3),
-    child: PopupMenuButton<String>(
-      key: ValueKey('plan-tool-$id'),
-      tooltip: label,
-      enabled:
-          entries.isNotEmpty &&
-          !(planReadOnly &&
-              ['rotate', 'joining', 'wall', 'settings', 'layers'].contains(id)),
-      itemBuilder: (_) => entries,
-      onSelected: onSelected,
-      child: toolFace(icon, active: active, enabled: entries.isNotEmpty),
-    ),
-  );
+  }) {
+    final enabled =
+        entries.whereType<PopupMenuItem<String>>().any(
+          (entry) => entry.enabled,
+        ) &&
+        !(planReadOnly &&
+            ['rotate', 'joining', 'wall', 'settings', 'layers'].contains(id));
+    return _ToolControl(
+      key: ValueKey('plan-control-$id'),
+      label: toolNamesVisible ? _toolNames[id] : null,
+      icon: icon,
+      enabled: enabled,
+      active: active,
+      builder: (face, open) => PopupMenuButton<String>(
+        key: ValueKey('plan-tool-$id'),
+        tooltip: label,
+        enabled: enabled,
+        itemBuilder: (_) => entries,
+        onOpened: () => open(true),
+        onCanceled: () => open(false),
+        onSelected: (value) {
+          open(false);
+          closeAdvancedTools();
+          onSelected(value);
+        },
+        child: face,
+      ),
+    );
+  }
 
   void rotatePlanSelection(Json? item, {bool all = false}) {
     if (all) {
@@ -6346,6 +8080,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Widget planToolbar(Json? item, List<String> markerNames) {
+    final doors = rows(p!, 'items').where((t) => t['kind'] == 'door');
+    final swings = doors.any(
+      (d) => doorOpenings.skip(1).contains(d['opening']),
+    );
+    final clearances = swings || doors.any((d) => d['doorPmr'] == 'Oui');
+    final hasSeatSpace = tables(p!).any(_hasSeatSpace);
     final targets = selectedTables.isNotEmpty
         ? tables(p!).where((t) => selectedTables.contains(t['id'])).toList()
         : item == null
@@ -6361,9 +8101,364 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         .where((t) => t['fixed'] != true && tableOutsideRoom(p!, t))
         .map((t) => t['id'] as String)
         .toSet();
+    const advancedLabels = <String, String>{
+      'plan-control-filter': 'Filtrer',
+      'plan-control-layers': 'Ordre d’affichage',
+      'plan-control-measure': 'Mesurer',
+      'plan-control-adapted': 'Places adaptées',
+      'plan-control-fixed': 'Fixer la position',
+      'plan-control-remove-outside': 'Retirer hors salle',
+      'plan-control-organize': 'Organiser',
+      'plan-control-clear-room': 'Vider la salle',
+      'plan-control-joining': 'Accolement',
+      'plan-control-wall': 'Appui au mur',
+    };
+    final allTools = <Widget>[
+      planTool(
+        'plan-lock',
+        p!['planLocked'] == true ? Icons.lock : Icons.lock_open,
+        p!['planLocked'] == true
+            ? 'Déverrouiller le plan'
+            : 'Verrouiller le plan',
+        togglePlanLock,
+        active: p!['planLocked'] == true,
+      ),
+      planTool(
+        'magnet',
+        Icons.my_location,
+        'Magnétisme — déplacement et redimensionnement · Alt pour désactiver temporairement',
+        () => setState(() {
+          magnetismEnabled = !magnetismEnabled;
+          dragSnap.value = const MagneticSnap();
+        }),
+        active: magnetismEnabled,
+      ),
+      planTool(
+        'pan',
+        Icons.pan_tool_outlined,
+        panMode
+            ? 'Déplacement de la vue — cliquer pour revenir à la sélection'
+            : 'Déplacer la vue — mode main, clic central ou ${widget.store.panShortcut} + glisser',
+        toggleNavigationMode,
+        active: panMode,
+      ),
+      planMenu(
+        'select',
+        selectRectangle
+            ? Icons.select_all
+            : moveAssembly
+            ? Icons.widgets_outlined
+            : Icons.ads_click,
+        selectRectangle
+            ? 'Sélection — rectangle'
+            : moveAssembly
+            ? 'Sélection — groupée'
+            : 'Sélection — multiple',
+        [
+          CheckedPopupMenuItem(
+            value: 'multiple',
+            checked: !moveAssembly && !selectRectangle,
+            child: const Text(
+              'Sélection multiple — Ctrl + clic pour ajouter ou retirer',
+            ),
+          ),
+          CheckedPopupMenuItem(
+            value: 'rectangle',
+            checked: selectRectangle,
+            child: const Text('Sélection par rectangle — Ctrl pour compléter'),
+          ),
+          CheckedPopupMenuItem(
+            value: 'group',
+            checked: moveAssembly,
+            child: const Text('Sélection groupée — toutes les tables accolées'),
+          ),
+          const PopupMenuDivider(),
+          const PopupMenuItem(
+            value: 'navigation-shortcut',
+            child: Text('Régler la touche de déplacement…'),
+          ),
+        ],
+        (value) {
+          if (value == 'navigation-shortcut') {
+            navigationSettings();
+            return;
+          }
+          setState(() {
+            panMode = false;
+            spacePan.value = false;
+            moveAssembly = value == 'group';
+            selectRectangle = value == 'rectangle';
+            multiSelect = false;
+          });
+        },
+        active: !panMode,
+      ),
+      planMenu(
+        'display',
+        Icons.visibility_outlined,
+        'Affichage',
+        [
+          if (showsStands || parcoursPaths(p!, allowStale: true).isNotEmpty)
+            CheckedPopupMenuItem(
+              value: 'route',
+              checked: routeVisible,
+              child: const Text('Afficher le parcours proposé'),
+            ),
+          CheckedPopupMenuItem(
+            value: 'names',
+            checked: showPlaceLabels,
+            child: const Text('Afficher les noms sur le mobilier'),
+          ),
+          if (hasSeatSpace)
+            CheckedPopupMenuItem(
+              value: 'seat-space',
+              checked: showSeatSpace,
+              child: const Text('Espace des assises'),
+            ),
+          if (swings)
+            CheckedPopupMenuItem(
+              value: 'swings',
+              checked: showDoorSwings,
+              child: const Text('Sens d’ouverture des portes'),
+            ),
+          if (clearances)
+            CheckedPopupMenuItem(
+              value: 'clearance',
+              checked: showDoorClearance,
+              child: const Text('Dégagements des portes'),
+            ),
+        ],
+        (value) => setState(() {
+          if (value == 'route') {
+            if (eventReadOnly) {
+              routeVisibilityOverride = !routeVisible;
+            } else {
+              p!['showParcours'] = !routeVisible;
+            }
+          }
+          if (value == 'names') showPlaceLabels = !showPlaceLabels;
+          if (value == 'seat-space') showSeatSpace = !showSeatSpace;
+          if (value == 'swings') showDoorSwings = !showDoorSwings;
+          if (value == 'clearance') showDoorClearance = !showDoorClearance;
+          savePlanView();
+          persist();
+        }),
+        active:
+            showPlaceLabels ||
+            (hasSeatSpace && showSeatSpace) ||
+            (clearances && showDoorClearance) ||
+            (routeVisible && parcoursPaths(p!, allowStale: true).isNotEmpty),
+      ),
+      planMenu(
+        'filter',
+        Icons.filter_alt_outlined,
+        'Filtrer',
+        availablePlanFilters(p!).entries
+            .map(
+              (entry) => CheckedPopupMenuItem<String>(
+                value: entry.key,
+                checked: planFilter == entry.key,
+                child: Text(entry.value),
+              ),
+            )
+            .toList(),
+        (value) => setState(() => planFilter = value),
+        active: planFilter != planFilters.first,
+      ),
+      planMenu('layers', Icons.layers_outlined, 'Ordre d’affichage', [
+        for (final entry in planLayerActions.entries)
+          PopupMenuItem(
+            value: entry.key,
+            enabled:
+                selectedPlanIds().isNotEmpty &&
+                !planReadOnly &&
+                !rows(p!, 'items').any(
+                  (i) =>
+                      selectedPlanIds().contains(i['id']) && i['fixed'] == true,
+                ),
+            child: Text(entry.value),
+          ),
+      ], reorderPlanSelection),
+      planMenu('rotate', Icons.rotate_right, 'Pivoter 90°', [
+        PopupMenuItem(
+          value: 'selection',
+          enabled: canRotate,
+          child: Text(
+            selectedTables.length > 1
+                ? 'Pivoter la sélection 90°'
+                : 'Pivoter 90°',
+          ),
+        ),
+        PopupMenuItem(
+          value: 'all',
+          enabled: tables(p!).isNotEmpty,
+          child: const Text('Tout le mobilier : 90°'),
+        ),
+      ], (value) => rotatePlanSelection(item, all: value == 'all')),
+      planTool(
+        'measure',
+        Icons.straighten,
+        measuring ? 'Terminer la mesure' : 'Mesurer une distance',
+        () => setState(() {
+          measuring = !measuring;
+          measureStart = measureEnd = null;
+        }),
+        active: measuring,
+      ),
+      planTool(
+        'adapted',
+        Icons.accessible,
+        'Places adaptées',
+        adaptive ? () => adaptedPlacesEdit(item) : null,
+      ),
+      planTool(
+        'fixed',
+        locked ? Icons.lock_outline : Icons.lock_open,
+        'Position fixée',
+        targets.isEmpty
+            ? null
+            : () => change(() {
+                for (final target in targets) {
+                  target['fixed'] = !locked;
+                }
+              }),
+        active: locked,
+      ),
+      planTool(
+        'edit',
+        Icons.edit_outlined,
+        'Modifier l’objet',
+        item == null
+            ? null
+            : () =>
+                  targets.length > 1 ? bulkPropertiesEditor() : itemEdit(item),
+      ),
+      planTool(
+        'remove-outside',
+        Icons.delete_sweep_outlined,
+        'Retirer mobilier hors salle',
+        outsideTables.isEmpty
+            ? null
+            : () => removePlanSelection(itemIds: outsideTables),
+      ),
+      planMenu('organize', Icons.more_horiz, 'Outils complémentaires', [
+        const PopupMenuItem(
+          value: 'search',
+          child: Text('Rechercher sur le plan…'),
+        ),
+        PopupMenuItem(
+          value: 'align',
+          enabled: !planReadOnly,
+          child: const Text('Aligner / répartir…'),
+        ),
+        PopupMenuItem(
+          value: 'duplicate',
+          enabled: !planReadOnly,
+          child: const Text('Dupliquer la sélection'),
+        ),
+        PopupMenuItem(
+          value: 'properties',
+          enabled: !planReadOnly,
+          child: const Text('Propriétés de la sélection…'),
+        ),
+        PopupMenuItem(
+          value: 'numbers',
+          enabled: !planReadOnly,
+          child: const Text('Renuméroter volontairement…'),
+        ),
+      ], organizerTool),
+      addPlanMenu(),
+      planTool(
+        'clear-room',
+        Icons.cleaning_services_outlined,
+        'Vider la salle',
+        roomClear,
+      ),
+      planMenu(
+        'settings',
+        Icons.settings_outlined,
+        'Salle et confort',
+        [
+          const PopupMenuItem(value: 'room', child: Text('Salle')),
+          const PopupMenuItem(value: 'comfort', child: Text('Confort')),
+        ],
+        (value) {
+          if (value == 'room') {
+            roomEdit();
+          } else {
+            comfortEdit(p!);
+          }
+        },
+      ),
+      planMenu(
+        'joining',
+        Icons.link,
+        'Accolement autorisé dans ce plan',
+        joiningModes
+            .map(
+              (value) => CheckedPopupMenuItem<String>(
+                value: value,
+                checked: p!['joining'] == value,
+                child: Text(value),
+              ),
+            )
+            .toList(),
+        (value) => change(() => p!['joining'] = value),
+        active: p!['joining'] != 'Aucun',
+      ),
+      planMenu(
+        'wall',
+        Icons.border_outer,
+        'Appui au mur',
+        [
+          const PopupMenuItem(
+            enabled: false,
+            child: Text(
+              'Sans appui : maintien du passage. Avec appui : places côté mur retirées.',
+            ),
+          ),
+          ...wallModes.map(
+            (value) => CheckedPopupMenuItem<String>(
+              value: value,
+              checked:
+                  (p!['wallSupport'] ?? 'Aucun').toString().replaceAll(
+                    ' / allée centrale',
+                    '',
+                  ) ==
+                  value,
+              child: Text(value),
+            ),
+          ),
+        ],
+        (value) => change(() => p!['wallSupport'] = value),
+        active: (p!['wallSupport'] ?? 'Aucun') != 'Aucun',
+      ),
+      planTool(
+        'center',
+        Icons.center_focus_strong,
+        'Recentrer la vue',
+        resetPlanView,
+      ),
+    ];
+    final tools = {
+      for (final tool in allTools) (tool.key as ValueKey?)?.value: tool,
+    };
+    Widget section(String name, List<String> ids) => Semantics(
+      container: true,
+      label: name,
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 4,
+        children: [for (final id in ids) tools['plan-control-$id']!],
+      ),
+    );
     return LayoutBuilder(
       builder: (context, constraints) => SizedBox(
-        width: constraints.maxHeight < 680 ? 96 : 52,
+        width: toolNamesVisible
+            ? 194
+            : constraints.maxHeight < 680
+            ? 96
+            : 52,
         child: Material(
           color: Theme.of(context).colorScheme.surfaceContainerLow,
           child: Scrollbar(
@@ -6373,320 +8468,120 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               key: const ValueKey('plan-toolbar'),
               controller: toolbarScroll,
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8),
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 4,
-                runSpacing: 1,
+              child: Column(
                 children: [
-                  planTool(
-                    'plan-lock',
-                    p!['planLocked'] == true ? Icons.lock : Icons.lock_open,
-                    p!['planLocked'] == true
-                        ? 'Déverrouiller le plan'
-                        : 'Verrouiller le plan',
-                    togglePlanLock,
-                    active: p!['planLocked'] == true,
+                  _ToolControl(
+                    label: toolNamesVisible ? 'Réduire' : null,
+                    icon: toolNamesVisible
+                        ? Icons.chevron_left
+                        : Icons.keyboard_double_arrow_right,
+                    builder: (face, _) => IconButton(
+                      key: const ValueKey('tool-names'),
+                      padding: EdgeInsets.zero,
+                      tooltip: toolNamesVisible
+                          ? 'Masquer les noms des outils'
+                          : 'Afficher les noms des outils',
+                      icon: face,
+                      onPressed: () =>
+                          setState(() => toolNamesVisible = !toolNamesVisible),
+                    ),
                   ),
-                  planTool(
-                    'magnet',
-                    Icons.my_location,
-                    'Magnétisme — Alt pour déplacer librement',
-                    () => setState(() => magnetismEnabled = !magnetismEnabled),
-                    active: magnetismEnabled,
-                  ),
-                  planTool(
-                    'pan',
-                    Icons.pan_tool_outlined,
-                    panMode
-                        ? 'Déplacement de la vue — cliquer pour revenir à la sélection'
-                        : 'Déplacer la vue — activer le mode main',
-                    toggleNavigationMode,
-                    active: panMode,
-                  ),
-                  planMenu(
+                  section('Sélection et déplacement', [
                     'select',
-                    selectRectangle
-                        ? Icons.select_all
-                        : moveAssembly
-                        ? Icons.widgets_outlined
-                        : Icons.ads_click,
-                    selectRectangle
-                        ? 'Sélection — rectangle'
-                        : moveAssembly
-                        ? 'Sélection — groupée'
-                        : 'Sélection — multiple',
-                    [
-                      CheckedPopupMenuItem(
-                        value: 'multiple',
-                        checked: !moveAssembly && !selectRectangle,
-                        child: const Text('Sélection multiple — Ctrl + clic'),
-                      ),
-                      CheckedPopupMenuItem(
-                        value: 'rectangle',
-                        checked: selectRectangle,
-                        child: const Text(
-                          'Sélection par rectangle — Ctrl pour compléter',
-                        ),
-                      ),
-                      CheckedPopupMenuItem(
-                        value: 'group',
-                        checked: moveAssembly,
-                        child: const Text('Sélection groupée — Ctrl + clic'),
-                      ),
-                      const PopupMenuDivider(),
-                      const PopupMenuItem(
-                        value: 'navigation-shortcut',
-                        child: Text('Régler la touche de déplacement…'),
-                      ),
-                    ],
-                    (value) {
-                      if (value == 'navigation-shortcut') {
-                        navigationSettings();
-                        return;
-                      }
-                      setState(() {
-                        panMode = false;
-                        spacePan.value = false;
-                        moveAssembly = value == 'group';
-                        selectRectangle = value == 'rectangle';
-                        multiSelect = false;
-                      });
-                    },
-                  ),
-                  planMenu(
-                    'display',
-                    Icons.visibility_outlined,
-                    'Affichage',
-                    [
-                      CheckedPopupMenuItem(
-                        value: 'route',
-                        checked: routeVisible,
-                        child: const Text('Afficher le parcours proposé'),
-                      ),
-                      CheckedPopupMenuItem(
-                        value: 'names',
-                        checked: showPlaceLabels,
-                        child: const Text('Afficher les noms sur le mobilier'),
-                      ),
-                    ],
-                    (value) => setState(() {
-                      if (value == 'route') {
-                        if (eventReadOnly) {
-                          routeVisibilityOverride = !routeVisible;
-                        } else {
-                          p!['showParcours'] = !routeVisible;
-                        }
-                      }
-                      if (value == 'names') showPlaceLabels = !showPlaceLabels;
-                      savePlanView();
-                      persist();
-                    }),
-                  ),
-                  planMenu(
-                    'filter',
-                    Icons.filter_alt_outlined,
-                    'Filtrer',
-                    availablePlanFilters(p!).entries
-                        .map(
-                          (entry) => CheckedPopupMenuItem<String>(
-                            value: entry.key,
-                            checked: planFilter == entry.key,
-                            child: Text(entry.value),
+                    'pan',
+                    'magnet',
+                    'plan-lock',
+                  ]),
+                  const Divider(height: 8),
+                  section('Création et réglages', ['add', 'settings']),
+                  const Divider(height: 8),
+                  section('Transformation', ['edit', 'rotate']),
+                  const Divider(height: 8),
+                  section('Affichage', ['display', 'center']),
+                  const Divider(height: 8),
+                  _ToolControl(
+                    label: toolNamesVisible ? 'Autres outils' : null,
+                    icon: Icons.more_horiz,
+                    builder: (face, open) => PopupMenuButton<void>(
+                      key: const ValueKey('plan-more-tools'),
+                      onOpened: () {
+                        advancedMenuOpen = true;
+                        open(true);
+                      },
+                      onCanceled: () {
+                        advancedMenuOpen = false;
+                        open(false);
+                      },
+                      tooltip: 'Autres outils',
+                      itemBuilder: (_) => [
+                        PopupMenuItem<void>(
+                          enabled: false,
+                          child: SizedBox(
+                            width: 280,
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 12,
+                              children: [
+                                for (final group in const {
+                                  'Mesures et contrôles': [
+                                    'measure',
+                                    'adapted',
+                                    'fixed',
+                                    'remove-outside',
+                                  ],
+                                  'Disposition': [
+                                    'joining',
+                                    'wall',
+                                    'organize',
+                                    'clear-room',
+                                  ],
+                                  'Affichage': ['filter', 'layers'],
+                                }.entries) ...[
+                                  SizedBox(
+                                    width: 270,
+                                    child: Text(
+                                      group.key,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelLarge,
+                                    ),
+                                  ),
+                                  for (final tool in group.value.map(
+                                    (id) =>
+                                        tools['plan-control-$id']!
+                                            as _ToolControl,
+                                  ))
+                                    SizedBox(
+                                      width: 120,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          tool,
+                                          Text(
+                                            advancedLabels[(tool.key
+                                                    as ValueKey)
+                                                .value]!,
+                                            style: TextStyle(
+                                              color: tool.enabled
+                                                  ? Theme.of(context)
+                                                        .colorScheme
+                                                        .onSurface
+                                                  : Theme.of(context)
+                                                        .disabledColor,
+                                            ),
+                                            textAlign: TextAlign.center,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ],
+                            ),
                           ),
-                        )
-                        .toList(),
-                    (value) => setState(() => planFilter = value),
-                    active: planFilter != planFilters.first,
-                  ),
-                  planMenu(
-                    'layers',
-                    Icons.layers_outlined,
-                    'Ordre d’affichage',
-                    [
-                      for (final entry in planLayerActions.entries)
-                        PopupMenuItem(
-                          value: entry.key,
-                          enabled:
-                              selectedPlanIds().isNotEmpty &&
-                              !planReadOnly &&
-                              !rows(p!, 'items').any(
-                                (i) =>
-                                    selectedPlanIds().contains(i['id']) &&
-                                    i['fixed'] == true,
-                              ),
-                          child: Text(entry.value),
                         ),
-                    ],
-                    reorderPlanSelection,
-                  ),
-                  planMenu('rotate', Icons.rotate_right, 'Pivoter 90°', [
-                    PopupMenuItem(
-                      value: 'selection',
-                      enabled: canRotate,
-                      child: Text(
-                        selectedTables.length > 1
-                            ? 'Pivoter la sélection 90°'
-                            : 'Pivoter 90°',
-                      ),
+                      ],
+                      child: face,
                     ),
-                    PopupMenuItem(
-                      value: 'all',
-                      enabled: tables(p!).isNotEmpty,
-                      child: const Text('Tout le mobilier : 90°'),
-                    ),
-                  ], (value) => rotatePlanSelection(item, all: value == 'all')),
-                  planTool(
-                    'measure',
-                    Icons.straighten,
-                    measuring ? 'Terminer la mesure' : 'Mesurer une distance',
-                    () => setState(() {
-                      measuring = !measuring;
-                      measureStart = measureEnd = null;
-                    }),
-                    active: measuring,
-                  ),
-                  planTool(
-                    'adapted',
-                    Icons.accessible,
-                    'Places adaptées',
-                    adaptive ? () => adaptedPlacesEdit(item) : null,
-                  ),
-                  planTool(
-                    'fixed',
-                    locked ? Icons.lock_outline : Icons.lock_open,
-                    'Position fixée',
-                    targets.isEmpty
-                        ? null
-                        : () => change(() {
-                            for (final target in targets) {
-                              target['fixed'] = !locked;
-                            }
-                          }),
-                    active: locked,
-                  ),
-                  planTool(
-                    'edit',
-                    Icons.edit_outlined,
-                    'Modifier l’objet',
-                    item == null
-                        ? null
-                        : () => targets.length > 1
-                              ? bulkPropertiesEditor()
-                              : itemEdit(item),
-                  ),
-                  planTool(
-                    'remove-outside',
-                    Icons.delete_sweep_outlined,
-                    'Retirer mobilier hors salle',
-                    outsideTables.isEmpty
-                        ? null
-                        : () => removePlanSelection(itemIds: outsideTables),
-                  ),
-                  planMenu(
-                    'organize',
-                    Icons.more_horiz,
-                    'Outils complémentaires',
-                    [
-                      const PopupMenuItem(
-                        value: 'search',
-                        child: Text('Rechercher sur le plan…'),
-                      ),
-                      PopupMenuItem(
-                        value: 'align',
-                        enabled: !planReadOnly,
-                        child: const Text('Aligner / répartir…'),
-                      ),
-                      PopupMenuItem(
-                        value: 'duplicate',
-                        enabled: !planReadOnly,
-                        child: const Text('Dupliquer la sélection'),
-                      ),
-                      PopupMenuItem(
-                        value: 'properties',
-                        enabled: !planReadOnly,
-                        child: const Text('Propriétés de la sélection…'),
-                      ),
-                      PopupMenuItem(
-                        value: 'numbers',
-                        enabled: !planReadOnly,
-                        child: const Text('Renuméroter volontairement…'),
-                      ),
-                    ],
-                    organizerTool,
-                  ),
-                  addPlanMenu(),
-                  planTool(
-                    'clear-room',
-                    Icons.cleaning_services_outlined,
-                    'Vider la salle',
-                    roomClear,
-                  ),
-                  planMenu(
-                    'settings',
-                    Icons.settings_outlined,
-                    'Salle et confort',
-                    [
-                      const PopupMenuItem(value: 'room', child: Text('Salle')),
-                      const PopupMenuItem(
-                        value: 'comfort',
-                        child: Text('Confort'),
-                      ),
-                    ],
-                    (value) {
-                      if (value == 'room') {
-                        roomEdit();
-                      } else {
-                        comfortEdit(p!);
-                      }
-                    },
-                  ),
-                  planMenu(
-                    'joining',
-                    Icons.link,
-                    'Accolement autorisé dans ce plan',
-                    joiningModes
-                        .map(
-                          (value) => CheckedPopupMenuItem<String>(
-                            value: value,
-                            checked: p!['joining'] == value,
-                            child: Text(value),
-                          ),
-                        )
-                        .toList(),
-                    (value) => change(() => p!['joining'] = value),
-                    active: p!['joining'] != 'Aucun',
-                  ),
-                  planMenu(
-                    'wall',
-                    Icons.border_outer,
-                    'Appui au mur',
-                    [
-                      const PopupMenuItem(
-                        enabled: false,
-                        child: Text(
-                          'Sans appui : maintien du passage. Avec appui : places côté mur retirées.',
-                        ),
-                      ),
-                      ...wallModes.map(
-                        (value) => CheckedPopupMenuItem<String>(
-                          value: value,
-                          checked:
-                              (p!['wallSupport'] ?? 'Aucun')
-                                  .toString()
-                                  .replaceAll(' / allée centrale', '') ==
-                              value,
-                          child: Text(value),
-                        ),
-                      ),
-                    ],
-                    (value) => change(() => p!['wallSupport'] = value),
-                    active: (p!['wallSupport'] ?? 'Aucun') != 'Aucun',
-                  ),
-                  planTool(
-                    'center',
-                    Icons.center_focus_strong,
-                    'Recentrer la vue',
-                    resetPlanView,
                   ),
                 ],
               ),
@@ -6722,6 +8617,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final room = p!['room'],
         ts = rows(p!, 'items').where((i) => i['id'] == selected).toList();
     final t = ts.isEmpty ? null : ts.first;
+    final showConflict = t != null && conflicts.contains(t['id']);
+    final reasons = showConflict
+        ? review.findings
+              .where(
+                (f) =>
+                    !f.ignored &&
+                    f.itemIds.contains(t['id']) &&
+                    (f.important || f.repair == 'move' || unplacedTable(p!, t)),
+              )
+              .toList()
+        : <PreparationFinding>[];
     final pending = tables(p!)
         .where((item) => tableOutsideRoom(p!, item))
         .toList();
@@ -6743,21 +8649,133 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         number(bounds['y']) + number(bounds['h']) + (pending.isEmpty ? 0 : 1.0),
       ),
     );
+    final planDoors = rows(
+      p!,
+      'items',
+    ).where((t) => t['kind'] == 'door').toList();
+    final swingMargin = showDoorSwings
+        ? planDoors
+              .where((door) => '${door['opening']}'.startsWith('Extérieur'))
+              .fold<double>(
+                0,
+                (margin, door) => max(
+                  margin,
+                  doorPlanGeometry(
+                        p!,
+                        dragOrigins[door['id']] ?? door,
+                      )?.swing?.radius ??
+                      0,
+                ),
+              )
+        : 0.0;
     return Column(
       children: [
-        heading(
-          '${room['name']}',
-          '${room['width']} × ${room['height']} m • clic gauche : sélectionner / déplacer ; molette ou ${widget.store.panShortcut} + glisser : déplacer la vue',
-          [],
-        ),
-        selectionSummary(),
+        if (!focusPlan)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 3),
+            child: LayoutBuilder(
+              builder: (context, space) {
+                final colors = Theme.of(context).colorScheme;
+                String metres(num value) => value
+                    .toString()
+                    .replaceFirst(RegExp(r'\.0$'), '')
+                    .replaceAll('.', ',');
+                final dimensions =
+                    '${metres(room['width'])} × ${metres(room['height'])} m';
+                final roomInfo = Row(
+                  children: [
+                    Flexible(
+                      child: Tooltip(
+                        message: room['name'],
+                        child: Text(
+                          room['name'],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: colors.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            dimensions,
+                            style: TextStyle(
+                              color: colors.onSurfaceVariant,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+                final label = variantLabel;
+                final compact =
+                    label != null &&
+                    space.maxWidth <
+                        590 * MediaQuery.textScalerOf(context).scale(14) / 14;
+                final actions = Row(
+                  mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (label != null) ...[
+                      if (compact)
+                        Flexible(child: variantCaption(label))
+                      else
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: space.maxWidth * .28,
+                          ),
+                          child: variantCaption(label),
+                        ),
+                      const SizedBox(width: 8),
+                    ],
+                    ...planViewActions(),
+                  ],
+                );
+                if (compact) {
+                  return Column(
+                    key: const ValueKey('room-header'),
+                    children: [roomInfo, actions],
+                  );
+                }
+                return Row(
+                  key: const ValueKey('room-header'),
+                  children: [
+                    Expanded(child: roomInfo),
+                    const SizedBox(width: 8),
+                    actions,
+                  ],
+                );
+              },
+            ),
+          ),
+        if (!focusPlan) selectionSummary(),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Container(
-                  margin: const EdgeInsets.fromLTRB(20, 0, 10, 16),
+                  margin: focusPlan
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.fromLTRB(20, 0, 10, 16),
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                     color: surfaceFor(const Color(0xffe4ebe7), elevated: true),
@@ -6766,7 +8784,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      planToolbar(t, markerNames),
+                      if (!focusPlan || focusTools) planToolbar(t, markerNames),
                       Expanded(
                         child: LayoutBuilder(
                           key: counterKey,
@@ -6774,8 +8792,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             final scale = max(
                               .1,
                               min(
-                                (constraints.maxWidth - 60) / drawingWidth,
-                                (constraints.maxHeight - 60) / drawingHeight,
+                                min(
+                                  (constraints.maxWidth - 60) / drawingWidth,
+                                  (constraints.maxHeight - 60) / drawingHeight,
+                                ),
+                                min(
+                                  (constraints.maxWidth - 8) /
+                                      (drawingWidth + 2 * swingMargin),
+                                  (constraints.maxHeight - 8) /
+                                      (drawingHeight + 2 * swingMargin),
+                                ),
                               ),
                             );
                             planScale = scale;
@@ -6861,6 +8887,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                         child: Stack(
                                           clipBehavior: Clip.none,
                                           children: [
+                                            if (showSeatSpace &&
+                                                _hasSeatSpace(i) &&
+                                                !unplacedTable(p!, i))
+                                              _seatSpace(
+                                                i,
+                                                geometry,
+                                                scale,
+                                                Theme.of(context)
+                                                    .colorScheme
+                                                    .primary,
+                                              ),
                                             if (furnitureUse(i) ==
                                                 furnitureUses[1])
                                               Positioned.fill(
@@ -6921,8 +8958,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                               ...adaptedPlaces(geometry.view(i))
                                                   .where(
                                                     (a) =>
+                                                        a['_automatic'] !=
+                                                            true &&
                                                         a['slot'] <
-                                                        geometry.capacity(i),
+                                                            geometry.capacity(
+                                                              i,
+                                                            ),
                                                   )
                                                   .map((a) {
                                                     final points =
@@ -6974,36 +9015,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                                     );
                                                   }),
                                             if (i['kind'] == 'table')
-                                              Positioned(
-                                                bottom: 2,
-                                                left: 3,
-                                                right: 3,
-                                                child: Wrap(
-                                                  spacing: 3,
-                                                  runSpacing: 2,
-                                                  children: [
-                                                    ...tableMarkers(
-                                                      p!,
-                                                      i['id'] as String,
-                                                    ).map(
-                                                      (name) => Tooltip(
-                                                        message: name,
-                                                        child: PlanMarker(
-                                                          name: name,
-                                                          color:
-                                                              markerColors[name]!,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
+                                              ...tableMarkerWidgets(
+                                                i,
+                                                geometry,
+                                                scale,
+                                                markerColors,
                                               ),
                                             if (conflicts.contains(i['id']))
                                               const Positioned(
                                                 top: -12,
                                                 right: -8,
                                                 child: Tooltip(
-                                                  message: 'Conflit : chevauchement, dégagement ou limite de salle. Voir Contrôles.',
+                                                  message: 'Sélectionnez le mobilier pour voir la cause du conflit.',
                                                   child: Icon(
                                                     Icons.warning_amber,
                                                     color: Colors.red,
@@ -7011,60 +9034,127 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                                   ),
                                                 ),
                                               ),
-                                            IgnorePointer(
-                                              child: Center(
-                                                child: Padding(
-                                                  padding: const EdgeInsets.all(
-                                                    2,
-                                                  ),
-                                                  child: FittedBox(
-                                                    fit: BoxFit.scaleDown,
-                                                    child: Text(
-                                                      isSeatingFurniture(i)
-                                                          ? furnitureUse(i) ==
-                                                                        furnitureUses[1] &&
-                                                                    standPortions(
-                                                                      p!,
-                                                                      i['id'],
-                                                                    ).isNotEmpty
-                                                                ? ''
-                                                                : furniturePlanLabel(
-                                                                    p!,
-                                                                    i,
-                                                                    geometry,
-                                                                  )
-                                                          : '${i['label']}',
-                                                      textAlign:
-                                                          TextAlign.center,
-                                                      style: TextStyle(
-                                                        fontSize: max(
-                                                          8,
-                                                          min(12, scale * .2),
-                                                        ),
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                        color:
-                                                            widget.darkMode &&
-                                                                i['kind'] ==
-                                                                    'zone' &&
-                                                                [
-                                                                  'Invisible',
-                                                                  'Contour seul',
-                                                                ].contains(
-                                                                  i['zoneFill'],
-                                                                )
-                                                            ? Theme.of(context)
-                                                                  .colorScheme
-                                                                  .onSurface
-                                                            : const Color(
-                                                                0xff123c38,
+                                            if (doorIcon(i) case final sign?)
+                                              Positioned.fill(
+                                                child: IgnorePointer(
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.all(2),
+                                                    child: ValueListenableBuilder<Matrix4>(
+                                                      valueListenable:
+                                                          transform,
+                                                      builder: (_, matrix, child) {
+                                                        final zoom = matrix
+                                                            .getMaxScaleOnAxis();
+                                                        final wide =
+                                                            number(i['w']) *
+                                                                    scale *
+                                                                    zoom >
+                                                                70 &&
+                                                            number(i['h']) *
+                                                                    scale *
+                                                                    zoom >
+                                                                24;
+                                                        return FittedBox(
+                                                          fit: BoxFit.contain,
+                                                          child: Row(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            children: [
+                                                              Icon(
+                                                                sign,
+                                                                key: ValueKey(
+                                                                  "door-symbol-${i['id']}",
+                                                                ),
+                                                                size: 22,
+                                                                color:
+                                                                    const Color(
+                                                                      0xff123c38,
+                                                                    ),
+                                                                semanticLabel:
+                                                                    i['label'],
                                                               ),
+                                                              if (wide) ...[
+                                                                const SizedBox(
+                                                                  width: 4,
+                                                                ),
+                                                                Text(
+                                                                  '${i['label']}',
+                                                                  style: const TextStyle(
+                                                                    color: Color(
+                                                                      0xff123c38,
+                                                                    ),
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .bold,
+                                                                    fontSize:
+                                                                        13,
+                                                                  ),
+                                                                ),
+                                                              ],
+                                                            ],
+                                                          ),
+                                                        );
+                                                      },
+                                                    ),
+                                                  ),
+                                                ),
+                                              )
+                                            else
+                                              IgnorePointer(
+                                                child: Center(
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.all(2),
+                                                    child: FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      child: Text(
+                                                        isSeatingFurniture(i)
+                                                            ? furnitureUse(i) ==
+                                                                          furnitureUses[1] &&
+                                                                      standPortions(
+                                                                        p!,
+                                                                        i['id'],
+                                                                      ).isNotEmpty
+                                                                  ? ''
+                                                                  : furniturePlanLabel(
+                                                                      p!,
+                                                                      i,
+                                                                      geometry,
+                                                                    )
+                                                            : '${i['label']}',
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        style: TextStyle(
+                                                          fontSize: max(
+                                                            8,
+                                                            min(12, scale * .2),
+                                                          ),
+                                                          fontWeight:
+                                                              FontWeight.bold,
+                                                          color:
+                                                              widget.darkMode &&
+                                                                  [
+                                                                    'Invisible',
+                                                                    'Contour seul',
+                                                                  ].contains(
+                                                                    planFill(i),
+                                                                  )
+                                                              ? Theme.of(
+                                                                      context,
+                                                                    )
+                                                                    .colorScheme
+                                                                    .onSurface
+                                                              : const Color(
+                                                                  0xff123c38,
+                                                                ),
+                                                        ),
                                                       ),
                                                     ),
                                                   ),
                                                 ),
                                               ),
-                                            ),
                                           ],
                                         ),
                                       ),
@@ -7386,6 +9476,34 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                       scale,
                                       furnitureLayer,
                                     ),
+                                  if (planDoors.isNotEmpty &&
+                                      (showDoorSwings || showDoorClearance))
+                                    Positioned.fill(
+                                      child: IgnorePointer(
+                                        child: CustomPaint(
+                                          key: const ValueKey(
+                                            'door-plan-overlay',
+                                          ),
+                                          painter: DoorPlanPainter(
+                                            p!,
+                                            planDoors,
+                                            scale,
+                                            swings: showDoorSwings,
+                                            clearance: showDoorClearance,
+                                            dark: widget.darkMode,
+                                            repaint: dragPreview,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (showConflict &&
+                                      hiddenConflictId != selected)
+                                    for (final region in conflictRegions(
+                                      p!,
+                                      t,
+                                      reasons,
+                                    ))
+                                      _conflictMark(region, scale),
                                   if (t != null &&
                                       !planReadOnly &&
                                       !rotationModeActive &&
@@ -7541,7 +9659,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(10, 0, 20, 16),
                     child: SingleChildScrollView(
-                      key: const ValueKey('plan-sidebar'),
+                      key: ValueKey(
+                        showConflict
+                            ? 'plan-sidebar-$selected'
+                            : 'plan-sidebar',
+                      ),
                       padding: EdgeInsets.zero,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -7550,9 +9672,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             width: double.infinity,
                             child: FilledButton.tonal(
                               key: const ValueKey('plan-arrange-button'),
-                              onPressed: arranging || planReadOnly
+                              onPressed:
+                                  arranging ||
+                                      planReadOnly ||
+                                      preparingFurniture
                                   ? null
-                                  : () => arrangeWithOptions(),
+                                  : planningHub,
                               child: arranging
                                   ? const Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -7570,7 +9695,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                         ),
                                       ],
                                     )
-                                  : const Text('Disposer mobilier'),
+                                  : const Text('Aménager la salle'),
+                            ),
+                          ),
+                          if (showConflict) conflictHelp(t, reasons),
+                          TextButton.icon(
+                            onPressed: () =>
+                                setState(() => showLegend = !showLegend),
+                            icon: Icon(
+                              showLegend
+                                  ? Icons.expand_less
+                                  : Icons.expand_more,
+                            ),
+                            label: Text(
+                              showLegend
+                                  ? 'Replier la légende'
+                                  : 'Voir la légende',
                             ),
                           ),
                           if (showLegend) ...[
@@ -7726,7 +9866,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             ],
                             const Divider(),
                             const Text(
-                              'Molette : zoom. Couleurs des tables : occupation. Gris : obstacles. Bleu : zones. Accès libellés en clair.\nÉcart entre tables mesuré bord à bord, une seule fois. Assises contrôlées aux limites de salle. Pas de distance imposée avec les autres objets ; chevauchements signalés.',
+                              'Molette : zoom. Couleurs des tables : occupation. Couleur des zones et obstacles personnalisable. Accès libellés en clair.\nÉcart entre tables mesuré bord à bord, une seule fois. Assises contrôlées aux limites de salle. Pas de distance imposée avec les autres objets ; chevauchements signalés.',
                               style: TextStyle(fontSize: 12),
                             ),
                           ],
@@ -7742,16 +9882,25 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
   }
 
-  Widget inventory() => Column(
-    children: [
-      heading(
-        'Mobilier',
-        'Stock et dimensions par type, réservés à cet événement.',
-        [
+  Widget inventory() {
+    final placed = <String, int>{};
+    for (final item in rows(p!, 'items')) {
+      final id = item['type'];
+      if (id is String) placed[id] = (placed[id] ?? 0) + 1;
+    }
+    return Column(
+      children: [
+        heading('Mobilier', furnitureGuide(selectedEventType(p!)), [
           FilledButton(
             onPressed: () => typeEdit(),
-            child: const Text('+ Type'),
+            child: const Text('Ajouter du mobilier'),
           ),
+          if (widget.store.roomLibrary.isNotEmpty)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.sync),
+              onPressed: planReadOnly ? null : refreshRoomInventory,
+              label: const Text('Actualiser depuis la salle'),
+            ),
           const SizedBox(width: 8),
           FilledButton.tonal(
             onPressed: () => addTables(
@@ -7760,93 +9909,62 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ),
             child: const Text('Ajouter tout le mobilier sélectionné'),
           ),
-        ],
-      ),
-      joiningSettings(),
-      if (p!['lastFurnitureAdd'] is Map)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-          child: Card(
-            child: ListTile(
-              title: Text(
-                'Dernier ajout : ${p!['lastFurnitureAdd']['placed']} placé(s), ${p!['lastFurnitureAdd']['remaining']} non placé(s).',
-              ),
-              subtitle: const Text(
-                'Le reliquat reste disponible dans le stock. Aucun objet ajouté hors salle ou empilé.',
-              ),
-              trailing: TextButton(
-                onPressed: () => setState(() => page = 0),
-                child: const Text('Voir le plan'),
-              ),
-            ),
-          ),
-        ),
-      Expanded(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          children: [
-            ...rows(p!, 'types').map(
-              (t) => Card(
-                child: ListTile(
-                  leading: Checkbox(
-                    value: t['enabled'],
-                    onChanged: (v) => change(() => t['enabled'] = v),
-                  ),
-                  title: Text(
-                    '${t['name']} • ${t['shape']} • ${t['w']} × ${t['h']} m',
-                  ),
-                  subtitle: Text(
-                    t['shape'] == 'autre'
-                        ? '${t['source']} • Autre mobilier, sans place ni réservation\n${rows(p!, 'items').where((i) => i['type'] == t['id']).length} utilisées / ${t['limit']} autorisées / ${t['quantity']} disponibles'
-                        : '${t['source']} • ${t['shape'] == 'banc'
-                              ? (max(number(t['w']), number(t['h'])) / number(eventComfort(p!)['benchSeatWidth'])).floor()
-                              : ['chaise', 'chaise enfant', 'emplacement PMR'].contains(t['shape'])
-                              ? 1
-                              : t['capacity']} places • ${t['shape'] == 'banc' ? 'selon Confort' : t['seating']}\n${rows(p!, 'items').where((i) => i['type'] == t['id']).length} utilisées / ${t['limit']} autorisées / ${t['quantity']} disponibles',
-                  ),
-                  isThreeLine: true,
-                  trailing: Wrap(
-                    children: [
-                      TextButton(
-                        onPressed: () => typeEdit(t),
-                        child: const Text('Modifier'),
-                      ),
-                      FilledButton.tonal(
-                        onPressed: () => addTable(t),
-                        child: const Text('Ajouter au plan'),
-                      ),
-                      TextButton(
-                        onPressed: () => addTables([t], all: true),
-                        child: const Text('Ajouter tout'),
-                      ),
-                    ],
-                  ),
+        ]),
+        if (selectedEventType(p!) != 'Concert / spectacle' ||
+            tables(p!).any((t) => t['kind'] == 'table') ||
+            rows(
+              p!,
+              'types',
+            ).any((t) => ['rectangle', 'cercle', 'carré'].contains(t['shape'])))
+          joiningSettings(),
+        if (p!['lastFurnitureAdd'] is Map)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Card(
+              child: ListTile(
+                title: Text(
+                  'Dernier ajout : ${p!['lastFurnitureAdd']['placed']} placé(s), ${p!['lastFurnitureAdd']['remaining']} non placé(s).',
+                ),
+                subtitle: const Text(
+                  'Le mobilier non placé reste en stock. Aucun objet ajouté hors salle ou empilé.',
+                ),
+                trailing: TextButton(
+                  onPressed: () => setState(() => page = 0),
+                  child: const Text('Voir le plan'),
                 ),
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                'Encombrement de chaise : 55 cm, banc : 40 cm autour des côtés assis. Mode mixte conservateur : enveloppe de chaise. Les bancs ajoutés au plan ont leur longueur propre ; leur liaison précise aux côtés de table reste manuelle.',
-              ),
-            ),
-          ],
+          ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            children: [
+              for (final model in rows(p!, 'types'))
+                stockCard(model, placed[model['id']] ?? 0),
+            ],
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
+
   Widget attributions() {
     final assigned = tableAssignments(p!);
     final total = assigned.fold<int>(0, (s, t) => s + (t['occupied'] as int));
-    final requested = rows(
-      p!,
-      'groups',
-    ).fold<int>(0, (s, g) => s + (g['count'] as int));
+    final requested = workspaceStats(p!, assigned)['reserved'] as int;
     return Column(
       children: [
         heading(
-          'Attributions par table',
-          '$total / $requested personnes attribuées • effectifs par groupe, sans noms individuels.',
+          showsSeats && showsStands
+              ? 'Attribution des places et des stands'
+              : showsStands
+              ? 'Attribution des stands'
+              : 'Attribution des places',
+          [
+            if (rows(p!, 'groups').any((g) => !isStandBooking(g)))
+              '$total / $requested personnes attribuées • effectifs par groupe, sans noms individuels.',
+            if (rows(p!, 'groups').any(isStandBooking)) standSummaryLabel(p!),
+          ].join(' · '),
           [
             OutlinedButton(
               onPressed: () => setState(() => page = 0),
@@ -7866,7 +9984,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 const Card(
                   child: ListTile(
                     title: Text(
-                      'Aucune table dans le plan. Ajouter du mobilier avant d’attribuer.',
+                      'Ajoutez du mobilier au plan avant de placer les réservations.',
                     ),
                   ),
                 ),
@@ -7904,7 +10022,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                   ).firstWhere((v) => v['id'] == g['id']);
                                   allocationEdit(group);
                                 },
-                                child: const Text('Modifier les tables'),
+                                child: const Text('Modifier le placement'),
                               ),
                             ],
                           ),
@@ -7947,31 +10065,41 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           padding: const EdgeInsets.all(20),
           child: Text(standSummaryLabel(p!)),
         ),
-      heading('Réservations', 'Groupes par référent, sans noms individuels.', [
-        if (mealsEnabled(p!))
-          TextButton(
-            onPressed: () async {
-              final v = await ask(
-                'Repas personnalisé',
-                '',
-                label: 'Nom du repas',
-              );
-              if (v != null && !(p!['meals'] as List).contains(v)) {
-                change(() => (p!['meals'] as List).add(v));
-              }
-            },
-            child: const Text('+ Repas'),
+      heading(
+        'Réservations',
+        'Une réservation par groupe. Les noms individuels sont facultatifs.',
+        [
+          if (mealsEnabled(p!))
+            TextButton(
+              onPressed: () async {
+                final v = await ask(
+                  'Repas personnalisé',
+                  '',
+                  label: 'Nom du repas',
+                );
+                if (v != null && !(p!['meals'] as List).contains(v)) {
+                  change(() => (p!['meals'] as List).add(v));
+                }
+              },
+              child: const Text('+ Repas'),
+            ),
+          FilledButton(
+            onPressed: () => groupEdit(),
+            child: const Text('+ Groupe'),
           ),
-        FilledButton(
-          onPressed: () => groupEdit(),
-          child: const Text('+ Groupe'),
-        ),
-        OutlinedButton.icon(
-          onPressed: rows(p!, 'groups').isEmpty ? null : resetReservations,
-          icon: const Icon(Icons.delete_sweep_outlined),
-          label: const Text('Tout supprimer'),
-        ),
-      ]),
+          PopupMenuButton<String>(
+            tooltip: 'Autres actions de réservation',
+            onSelected: (_) => resetReservations(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'clear',
+                enabled: rows(p!, 'groups').isNotEmpty,
+                child: const Text('Tout supprimer'),
+              ),
+            ],
+          ),
+        ],
+      ),
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
         child: Card(
@@ -7980,11 +10108,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Importer les réservations → attribuer les groupes aux tables',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-                ),
-                const SizedBox(height: 8),
                 Wrap(
                   spacing: 12,
                   runSpacing: 8,
@@ -7992,7 +10115,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     FilledButton.icon(
                       onPressed: csvImport,
                       icon: const Icon(Icons.upload_file),
-                      label: const Text('1. Importer les réservations (CSV)'),
+                      label: const Text('Importer les réservations (CSV)'),
                     ),
                     OutlinedButton.icon(
                       onPressed: csvExample,
@@ -8000,9 +10123,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       label: const Text('CSV d’exemple'),
                     ),
                     FilledButton.icon(
-                      onPressed: assignGroups,
+                      onPressed:
+                          eventReadOnly ||
+                              rows(p!, 'groups').isEmpty ||
+                              (freeSeating(p!) &&
+                                  !rows(p!, 'groups').any(isStandBooking))
+                          ? null
+                          : assignGroups,
                       icon: const Icon(Icons.groups),
-                      label: const Text('2. Attribuer les groupes aux tables'),
+                      label: const Text('Attribuer automatiquement'),
                     ),
                   ],
                 ),
@@ -8011,7 +10140,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   rows(p!, 'groups').isNotEmpty &&
                           rows(p!, 'groups').every(isStandBooking)
                       ? '${standSummaryLabel(p!)} Préparer les tables de stand dans Plan de salle ; corriger chaque réservation avec Stand. Les attributions verrouillées restent conservées.'
-                      : '${allocationSummary(p!)['assigned']} / ${allocationSummary(p!)['requested']} personnes attribuées. Préparer le mobilier et les passages dans Plan de salle ; corriger chaque groupe avec Tables. Les attributions verrouillées restent conservées.',
+                      : '${allocationSummary(p!)['assigned']} / ${allocationSummary(p!)['requested']} personnes attribuées. Pour modifier une attribution, ouvrez Placement sur la ligne du groupe. Les attributions verrouillées restent conservées.',
                   style: const TextStyle(fontSize: 12),
                 ),
               ],
@@ -8051,7 +10180,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                CircleAvatar(child: Text('${g['count']}')),
+                CircleAvatar(
+                  child: Text(isStandBooking(g) ? 'S' : '${g['count']}'),
+                ),
                 const SizedBox(width: 15),
                 Expanded(
                   child: Column(
@@ -8064,7 +10195,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      Text(places.isEmpty ? 'Sans attribution' : places),
+                      if (places.isNotEmpty && !isStandBooking(g)) Text(places),
+                      reservationBadges(g),
                       if ((g['childChairs'] as int? ?? 0) > 0)
                         Text('Chaises enfant : ${g['childChairs']}'),
                       if ((g['note'] ?? '').toString().isNotEmpty)
@@ -8082,15 +10214,27 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           return Text(
                             isStandBooking(g)
                                 ? '${g['count']} personnes présentes (information) • ${standAllocationText(p!, g)}'
-                                : '${g['count']} personnes réservées • $assigned attribuées • $remaining à placer',
+                                : g['waiting'] == true || freeSeating(p!)
+                                ? "${g['count']} personnes"
+                                : "${g['count']} personnes réservées • $assigned attribuées • $remaining à placer",
                             style: TextStyle(
-                              color: remaining > 0 ? Colors.deepOrange : null,
+                              color:
+                                  remaining > 0 &&
+                                      !isStandBooking(g) &&
+                                      g['waiting'] != true &&
+                                      !freeSeating(p!)
+                                  ? Colors.deepOrange
+                                  : null,
                             ),
                           );
                         },
                       ),
                       Text(
-                        '${mealsEnabled(p!) ? '${g['meal']} • ' : ''}${g['needs']}${mealsEnabled(p!) ? ' ${g['allergy']}' : ''}',
+                        [
+                          if (mealsEnabled(p!)) g['meal'],
+                          reservationSpecialNeeds(g, includeChildren: false),
+                          if (mealsEnabled(p!)) g['allergy'],
+                        ].where((v) => v != null && v != '').join(' • '),
                       ),
                       if (reservationPreferences(p!, g).isNotEmpty)
                         Text(
@@ -8137,7 +10281,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   ),
                 ),
                 SizedBox(
-                  width: 360,
+                  width: 240,
                   child: Wrap(
                     children: [
                       TextButton(
@@ -8145,47 +10289,59 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         child: const Text('Modifier'),
                       ),
                       TextButton(
-                        onPressed: () => anonymousSeats(g),
-                        child: const Text('Préférences'),
-                      ),
-                      TextButton(
-                        onPressed: () => proximityEdit(g),
-                        child: const Text('Proximité'),
-                      ),
-                      TextButton(
                         onPressed: g['waiting'] == true
                             ? null
                             : () => allocationEdit(g),
-                        child: const Text('Tables'),
+                        child: Text(isStandBooking(g) ? 'Stand' : 'Placement'),
                       ),
-                      TextButton(
-                        onPressed: () => waitingStatusEditor(g),
-                        child: Text(
-                          g['waiting'] == true
-                              ? 'Confirmer la réservation'
-                              : 'Mettre en attente',
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: g['waiting'] == true
-                            ? null
-                            : () => swapReservationsEditor(g),
-                        child: const Text('Échanger…'),
-                      ),
-                      Tooltip(
-                        message: 'Supprimer le groupe',
-                        child: TextButton.icon(
-                          onPressed: () async {
-                            if (await confirm(
-                              'Supprimer ${g['name']} ?',
-                              '1 groupe, ${g['count']} personne(s). Besoins, repas et attributions de ce groupe supprimés ; salle et tables conservées.',
-                            )) {
-                              change(() => removeReservation(p!, g['id']));
-                            }
-                          },
-                          icon: const Icon(Icons.delete_outline),
-                          label: const Text('Supprimer'),
-                        ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Actions de ${g['name']}',
+                        onSelected: (action) async {
+                          switch (action) {
+                            case 'needs':
+                              await anonymousSeats(g);
+                            case 'near':
+                              await proximityEdit(g);
+                            case 'wait':
+                              await waitingStatusEditor(g);
+                            case 'swap':
+                              await swapReservationsEditor(g);
+                            case 'delete':
+                              if (await confirm(
+                                'Supprimer ${g['name']} ?',
+                                '1 groupe, ${g['count']} personne(s). Besoins, repas et attributions de ce groupe supprimés ; salle et tables conservées.',
+                              )) {
+                                change(() => removeReservation(p!, g['id']));
+                              }
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'needs',
+                            child: Text('Préférences'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'near',
+                            child: Text('Proximité'),
+                          ),
+                          PopupMenuItem(
+                            value: 'wait',
+                            child: Text(
+                              g['waiting'] == true
+                                  ? 'Confirmer la réservation'
+                                  : 'Mettre en attente',
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'swap',
+                            enabled: g['waiting'] != true,
+                            child: const Text('Échanger…'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Supprimer'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -8197,9 +10353,36 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       }),
     ],
   );
+  void locateFinding(PreparationFinding finding) {
+    final project = p!;
+    final items = rows(
+      project,
+      'items',
+    ).where((i) => finding.itemIds.contains(i['id'])).toList();
+    if (items.isEmpty) return;
+    setState(() {
+      page = 0;
+      planFilter = 'Toutes les tables';
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || p != project || page != 0) return;
+      focusPlanItem(items.first);
+      setState(() {
+        selectOnlyPlanItem(items.first);
+        for (final item in items.skip(1)) {
+          selectedObjects.add(item['id']);
+          if (isSeatingFurniture(item)) selectedTables.add(item['id']);
+        }
+      });
+    });
+  }
+
   Widget controls() {
     final findings = preparationFindings(p!);
-    final active = findings.where((f) => !f.ignored).toList();
+    final active = [
+      for (final advisory in [false, true])
+        ...findings.where((f) => !f.ignored && f.canIgnore == advisory),
+    ];
     final ignored = findings.where((f) => f.ignored).toList();
     return Column(
       children: [
@@ -8212,13 +10395,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Text(
-                    'Les repères de passage et de confort se règlent dans les préférences de l’événement. Les collisions sont conservatrices (boîtes englobantes). Les portes sont traitées comme zones réservées rectangulaires : saisir toute la surface du débattement. Le sens est annoté, sans calcul de l’arc.\nAccessibilité : aucun calcul de trajet continu dans cette version. Vérifier l’entrée, toute l’allée jusqu’à la place, le bout de table, l’espace fauteuil et l’accompagnant. Les besoins restent signalés.',
+              const ExpansionTile(
+                title: Text('Comment vérifier les passages et les accès ?'),
+                children: [
+                  Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text(
+                      'Dans Salle et confort → Confort, réglez la largeur des allées. Double-cliquez sur une porte pour indiquer son sens d’ouverture ou cocher Accès PMR. Une ouverture vers l’intérieur réserve aussi le débattement du battant.\nDans Affichage, activez Dégagements des portes pour voir ces espaces. Vérifiez sur place le trajet complet de l’entrée à la place, les manœuvres et la place de l’accompagnant.',
+                    ),
                   ),
-                ),
+                ],
               ),
               if (active.isEmpty)
                 ListTile(
@@ -8236,10 +10422,54 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       Icons.warning_amber,
                       color: finding.canIgnore ? Colors.deepOrange : Colors.red,
                     ),
+                    onTap: finding.itemIds.isEmpty
+                        ? null
+                        : () => locateFinding(finding),
                     title: Text(finding.title),
                     subtitle: finding.canIgnore
                         ? const Text(
                             'Superposition d’objets sans mobilier. Ignorer cette remarque ne change pas la disposition.',
+                          )
+                        : finding.itemIds.isNotEmpty
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (passageDetail(finding) case final detail?)
+                                Text(detail),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: () => locateFinding(finding),
+                                    icon: const Icon(
+                                      Icons.center_focus_strong,
+                                      size: 17,
+                                    ),
+                                    label: const Text('Voir sur le plan'),
+                                  ),
+                                  if (!planReadOnly &&
+                                      finding.repair != null &&
+                                      (finding.repair == 'allocation' ||
+                                          tables(p!).any(
+                                            (t) =>
+                                                finding.itemIds.contains(
+                                                  t['id'],
+                                                ) &&
+                                                movableForRepair(p!, t),
+                                          )))
+                                    TextButton.icon(
+                                      onPressed: () => offerRepair(finding),
+                                      icon: const Icon(
+                                        Icons.auto_fix_high,
+                                        size: 17,
+                                      ),
+                                      label: const Text(
+                                        'Proposer une correction',
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
                           )
                         : null,
                     trailing: finding.canIgnore
@@ -8307,15 +10537,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
   }
 
+  String eventDescription(Json event) =>
+      eventActivities(event).map(activityLabel).join(' · ');
+
   Widget events() => Column(
     children: [
       heading(
         'Événements et salles',
-        'Sauvegarde locale automatique. Exporter un projet pour une copie indépendante.',
+        'Enregistrement automatique sur ce PC. Utilisez « Sauvegarder une copie » pour conserver un fichier indépendant.',
         [
           TextButton(
             onPressed: () => fileAction('Exporter projet'),
-            child: const Text('Sauvegarder projet'),
+            child: const Text('Sauvegarder une copie'),
           ),
           FilledButton(
             onPressed: createEvent,
@@ -8329,106 +10562,120 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           children: [
             ...projects.map(
               (v) => Card(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ListTile(
-                      selected: v['id'] == p!['id'],
-                      leading: Icon(
-                        eventIcon(v),
-                        semanticLabel: eventIconName(v),
-                      ),
-                      title: Text(v['name']),
-                      subtitle: Text(
-                        '${v['room']['name']} • ${rows(v, 'groups').length} groupes',
-                      ),
-                      onTap: () => setState(() {
-                        p = v;
-                        selected = null;
-                        selectedObjects.clear();
-                        selectedTables.clear();
-                        undo.clear();
-                        redo.clear();
-                        transform.value = Matrix4.identity();
-                      }),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                      child: Wrap(
-                        children: [
-                          TextButton(
-                            onPressed:
-                                v['eventLocked'] == true ||
-                                    v['planLocked'] == true
-                                ? null
-                                : () => comfortEdit(v),
-                            child: const Text('Confort'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: RoomPreview.event(
+                    key: ValueKey('event-preview-${v['id']}'),
+                    event: v,
+                    activity: eventDescription(v),
+                    details: (arrangement) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ListTile(
+                          selected: v['id'] == p!['id'],
+                          leading: Icon(
+                            eventIcon(v),
+                            semanticLabel: eventIconName(v),
                           ),
-                          TextButton(
-                            onPressed: v['eventLocked'] == true
-                                ? null
-                                : () => eventProperties(v),
-                            child: const Text('Propriétés'),
+                          title: Text(v['name']),
+                          subtitle: Text(
+                            "${eventDescription(v)} · ${v['room']['name']} · ${rows(v, 'groups').length} groupe${rows(v, 'groups').length == 1 ? '' : 's'}\n$arrangement",
                           ),
-                          TextButton(
-                            onPressed: () async {
-                              final name = await ask(
-                                'Dupliquer la configuration',
-                                '${v['name']} • copie',
-                              );
-                              if (name == null) return;
-                              final copy = clone(v);
-                              copy['eventLocked'] = false;
-                              copy['id'] = uid();
-                              copy['name'] = name;
-                              copy['groups'] = <Json>[];
-                              copy['history'] = <Json>[];
-                              await saveSnapshot(clone(copy));
-                              setState(() {
-                                projects.add(copy);
-                                p = copy;
-                                selected = null;
-                                undo.clear();
-                                redo.clear();
-                              });
-                            },
-                            child: const Text('Dupliquer sans réservations'),
-                          ),
-                          if (v['eventLocked'] == true)
-                            TextButton.icon(
-                              key: ValueKey('unlock-event-${v['id']}'),
-                              onPressed: () => toggleEventLock(v),
-                              icon: const Icon(Icons.lock_open),
-                              label: const Text(
-                                'Déverrouiller pour modifier ou supprimer',
+                          onTap: () => setState(() {
+                            p = v;
+                            selected = null;
+                            selectedObjects.clear();
+                            selectedTables.clear();
+                            undo.clear();
+                            redo.clear();
+                            transform.value = Matrix4.identity();
+                          }),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                          child: Wrap(
+                            children: [
+                              TextButton(
+                                onPressed:
+                                    v['eventLocked'] == true ||
+                                        v['planLocked'] == true
+                                    ? null
+                                    : () => comfortEdit(v),
+                                child: const Text('Confort'),
                               ),
-                            ),
-                          Tooltip(
-                            message: v['eventLocked'] == true
-                                ? 'Événement verrouillé : déverrouiller pour le supprimer.'
-                                : 'Supprimer cet événement, même s’il est le dernier.',
-                            child: TextButton.icon(
-                              onPressed: v['eventLocked'] == true
-                                  ? null
-                                  : () async {
-                                      if (!await confirm(
-                                        'Supprimer ${v['name']} ?',
-                                        'L’événement sera retiré. Une copie de secours locale est conservée ; vous pouvez aussi la supprimer dans Fichiers → Récupérer une version précédente. Les copies exportées restent sous votre contrôle.',
-                                      )) {
-                                        return;
-                                      }
-                                      await pending;
-                                      await widget.store.delete(v['id']);
-                                      await load();
-                                    },
-                              icon: const Icon(Icons.delete_outline),
-                              label: const Text('Supprimer'),
-                            ),
+                              TextButton(
+                                onPressed: v['eventLocked'] == true
+                                    ? null
+                                    : () => eventProperties(v),
+                                child: const Text('Propriétés'),
+                              ),
+                              TextButton(
+                                onPressed: () async {
+                                  final name = await ask(
+                                    'Dupliquer la configuration',
+                                    '${v['name']} • copie',
+                                  );
+                                  if (name == null) return;
+                                  final copy = clone(v);
+                                  copy['eventLocked'] = false;
+                                  copy['id'] = uid();
+                                  copy['name'] = name;
+                                  copy['groups'] = <Json>[];
+                                  copy['history'] = <Json>[];
+                                  await saveSnapshot(clone(copy));
+                                  setState(() {
+                                    projects.add(copy);
+                                    p = copy;
+                                    selected = null;
+                                    undo.clear();
+                                    redo.clear();
+                                  });
+                                },
+                                child: const Text(
+                                  'Dupliquer sans réservations',
+                                ),
+                              ),
+                              if (v['eventLocked'] == true)
+                                TextButton.icon(
+                                  key: ValueKey('unlock-event-${v['id']}'),
+                                  onPressed: () => toggleEventLock(v),
+                                  icon: const Icon(Icons.lock_open),
+                                  label: const Text(
+                                    'Déverrouiller pour modifier ou supprimer',
+                                  ),
+                                ),
+                              Tooltip(
+                                message: v['eventLocked'] == true
+                                    ? 'Événement verrouillé : déverrouiller pour le supprimer.'
+                                    : 'Supprimer cet événement, même s’il est le dernier.',
+                                child: TextButton.icon(
+                                  onPressed: v['eventLocked'] == true
+                                      ? null
+                                      : () async {
+                                          if (!await confirm(
+                                            'Supprimer ${v['name']} ?',
+                                            "${eventDescription(v)} · ${v['room']['name']}\nL’événement et ses variantes locales seront retirés. Une copie de secours du plan actif et des réservations sera conservée dans Fichiers → Récupérer une version précédente.",
+                                            preview: RoomPreview.event(
+                                              event: v,
+                                              activity: eventDescription(v),
+                                            ),
+                                          )) {
+                                            return;
+                                          }
+                                          await pending;
+                                          await widget.store.delete(v['id']);
+                                          await load();
+                                        },
+                                  icon: const Icon(Icons.delete_outline),
+                                  label: const Text('Supprimer'),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -8445,8 +10692,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   child: const Text('Modifier la salle'),
                 ),
                 OutlinedButton(
-                  onPressed: () =>
-                      change(() => rows(p!, 'rooms').add(clone(p!['room']))),
+                  onPressed: saveCurrentRoom,
                   child: const Text('Mémoriser cette salle'),
                 ),
                 OutlinedButton(
@@ -8653,9 +10899,8 @@ class ItemPainter extends CustomPainter {
   });
   @override
   void paint(Canvas c, Size s) {
-    if (item['kind'] == 'zone' &&
-        item['zoneFill'] == 'Invisible' &&
-        !selected) {
+    final style = planFill(item);
+    if (style == 'Invisible' && !selected) {
       return;
     }
     final color = item['unplacedByArrangement'] == true && conflict
@@ -8667,17 +10912,13 @@ class ItemPainter extends CustomPainter {
                   : occupied < capacity
                   ? const Color(0xffffd9ad)
                   : const Color(0xffa9d8bf),
-            'zone' => Color(
-              zoneColors[item['zoneColor']] ?? zoneColors['Bleu']!,
-            ),
+            'zone' || 'obstacle' => Color(planStyleColor(item)),
             'entry' => const Color(0xffd3c3ed),
             'exit' => const Color(0xfff6dc96),
             'door' => const Color(0xfff6c4aa),
             _ => const Color(0xffc6ceca),
           };
-    final style = item['kind'] == 'zone'
-        ? item['zoneFill'] ?? 'Plein'
-        : 'Plein';
+
     final fill = Paint()
       ..color = ['Contour seul', 'Invisible'].contains(style)
           ? Colors.transparent
@@ -8687,8 +10928,8 @@ class ItemPainter extends CustomPainter {
           ? Colors.red
           : selected
           ? const Color(0xff1565c0)
-          : item['kind'] == 'zone' && style == 'Contour seul'
-          ? Color.lerp(color, Colors.black, .35)!
+          : style == 'Contour seul'
+          ? Color(planOutlineColor(color.toARGB32()))
           : const Color(0xff527567)
       ..style = PaintingStyle.stroke
       ..strokeWidth = conflict || selected ? 3 : 1.5;
